@@ -1,8 +1,8 @@
 {
-  "versionCode": 11,
-  "versionName": "0.5.1",
+  "versionCode": 12,
+  "versionName": "0.5.2",
   "apkUrl": "https://drive.usercontent.google.com/download?id=1QMrEem5C72ElL4BZdgsxQkgrsN2SVHCn&export=download&confirm=t",
-  "sha256": "00e5be31d6c6a1137b89aeb253605ba37df0691cdc9d4dfb3ceb9b3167367430",
-  "sizeBytes": 6680802,
-  "changelog": "Mở rộng khay Emoji lên 7 danh mục (~390 emoji) + 30 kaomoji với kích thước lớn hơn (6 cột × 50dp, chữ 30sp bấm dễ hơn nhiều); tối ưu vòng vẽ pet (zero GC allocation); vượt 50/50 kiểm thử gõ tiếng Việt, bố cục & stress test 39.000 phím (1.88 µs/phím)."
+  "sha256": "aa890dbff841d089a2d7f1e341428f71702a7a80aeb7664e1f847d7a850a07bc",
+  "sizeBytes": 6683086,
+  "changelog": "Chỉnh lại tỉ lệ NanBao & Kính Đen theo dáng chibi người thật thon gọn (mặt có cằm chibi nhẹ, cổ nhỏ, vai/tay/chân mảnh, tóc mai mềm & mắt anime có đường mi, kính gọn vừa khít mặt); giữ nguyên toàn bộ vươn tay gõ phím, 6 kiểu dáng, khay ~390 emoji lớn & hiệu năng 50/50 test pass."
 }
