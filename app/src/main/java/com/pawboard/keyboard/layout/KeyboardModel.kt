@@ -83,18 +83,23 @@ data class KeyboardGeometry(
     fun hitTestKey(x: Float, y: Float): KeyRect? {
         // Exact hit first
         keys.firstOrNull { it.bounds.contains(x, y) }?.let { return it }
-        // Forgiving nearest-key lookup inside the key area so tiny gaps never drop taps
+        // Forgiving nearest-key lookup inside the key area so tiny gaps never drop taps.
+        // Slightly bias away from accidental SPACE hits when tapping near the bottom of z..m!
         if (y < keysAreaTopPx - 8f || y > keysAreaBottomPx + 8f) return null
         var best: KeyRect? = null
-        var bestDistSq = Float.MAX_VALUE
+        var bestScore = Float.MAX_VALUE
         for (kr in keys) {
             val clampedX = x.coerceIn(kr.bounds.left, kr.bounds.right)
             val clampedY = y.coerceIn(kr.bounds.top, kr.bounds.bottom)
             val dx = x - clampedX
             val dy = y - clampedY
-            val distSq = dx * dx + dy * dy
-            if (distSq < bestDistSq) {
-                bestDistSq = distSq
+            var distSq = dx * dx + dy * dy
+            if ((kr.spec.type == KeyType.SPACE || kr.spec.type == KeyType.LANGUAGE) && y < kr.bounds.top) {
+                // Slight upward penalty so bottom-edge taps under c/v/b/n/m stay on the letter key
+                distSq *= 1.38f
+            }
+            if (distSq < bestScore) {
+                bestScore = distSq
                 best = kr
             }
         }

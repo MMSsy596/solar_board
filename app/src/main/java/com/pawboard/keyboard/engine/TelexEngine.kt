@@ -256,6 +256,7 @@ class TelexEngine {
         }
 
         private val UOW_FOLLOWERS = setOf('c', 'n', 'p', 't', 'm', 'i', 'u')
+        private val VALID_VI_CODAS = setOf("c", "ch", "m", "n", "ng", "nh", "p", "t")
 
         private fun isQuGlideU(word: String, idx: Int): Boolean {
             return idx > 0 &&
@@ -264,7 +265,8 @@ class TelexEngine {
         }
 
         private fun shouldAllowRepeatModifier(word: String, idx: Int): Boolean {
-            return word.substring(idx + 1).all { !isVowel(it) }
+            val tail = word.substring(idx + 1).lowercase()
+            return tail.isEmpty() || tail in VALID_VI_CODAS
         }
 
         private fun findLastVowelOf(word: String, plainBase: Char, modBase: Char): Int {
@@ -291,6 +293,8 @@ class TelexEngine {
             for (i in word.length - 1 downTo 0) {
                 if (isQuGlideU(word, i)) continue
                 val base = decompose(word[i]).first
+                // Avoid turning 'a' into impossible 'ă' after 'ư' (e.g., "chưa" + 'w')
+                if (base == 'a' && i > 0 && decompose(word[i - 1]).first == 'ư') return -1
                 if (base == 'a' || base == 'o' || base == 'u') return i
             }
             return -1

@@ -52,6 +52,8 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
 
     private var isSensitiveField = false
     private var lastSpaceTapMs = 0L
+    private var lastKeystrokeMs = 0L
+    private var editorSyncPending = true
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -121,6 +123,8 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         if (!restarting) {
             composer.reset()
         }
+        editorSyncPending = true
+        lastKeystrokeMs = 0L
         if (composer.mode != currentConfig.typing.inputMode) {
             composer.switchMode(currentConfig.typing.inputMode)
         }
@@ -188,6 +192,8 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         ) {
             composer.reset()
             keyboardView?.setComposingState("", emptyList())
+        } else if (candidatesStart < 0 && composer.isComposing) {
+            editorSyncPending = true
         }
     }
 
@@ -205,6 +211,7 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
     // ---- Typing actions ----
     override fun onTextKey(text: String) {
         syncComposerWithEditor()
+        lastKeystrokeMs = System.currentTimeMillis()
         lastSpaceTapMs = 0L
         val wasComposing = composer.isComposing
         applyOutputAction(composer.processTextKey(text), wasComposing)
@@ -213,6 +220,7 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
     override fun onSpace() {
         syncComposerWithEditor()
         val now = System.currentTimeMillis()
+        lastKeystrokeMs = now
         val ic = currentInputConnection
         if (currentConfig.typing.doubleSpacePeriod &&
             !composer.isComposing &&
@@ -234,7 +242,8 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
     }
 
     override fun onBackspace(isRepeat: Boolean) {
-        syncComposerWithEditor()
+        if (!isRepeat) syncComposerWithEditor()
+        lastKeystrokeMs = System.currentTimeMillis()
         lastSpaceTapMs = 0L
         val wasComposing = composer.isComposing
         val action = composer.processBackspace()
@@ -324,8 +333,7 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         val flushed = composer.switchMode(nextMode)
         applyOutputAction(flushed)
         val updated = currentConfig.copy(typing = currentConfig.typing.copy(inputMode = nextMode))
-        val saveRes = repository.save(updated)
-        currentConfig = if (saveRes is SaveResult.Ok) saveRes.config else updated
+        currentConfig = repository.saveAsync(updated)
         keyboardView?.applyConfig(currentConfig)
     }
 
@@ -540,16 +548,20 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
 
     private fun applyOutputAction(action: InputComposer.OutputAction, wasComposing: Boolean = false) {
         val ic = currentInputConnection ?: return
-        if (action.commitText.isNotEmpty()) {
+        val hasCommit = action.commitText.isNotEmpty()
+        val hasComposing = action.composingText.isNotEmpty()
+        if (hasCommit && hasComposing) {
+            ic.beginBatchEdit()
             ic.commitText(action.commitText, 1)
-        }
-        if (action.composingText.isNotEmpty()) {
             ic.setComposingText(action.composingText, 1)
-        } else if (wasComposing && action.commitText.isEmpty() && !composer.isComposing) {
+            ic.endBatchEdit()
+        } else if (hasCommit) {
+            ic.commitText(action.commitText, 1)
+        } else if (hasComposing) {
+            ic.setComposingText(action.composingText, 1)
+        } else if (wasComposing && !composer.isComposing) {
             // CRITICAL: Actually DELETE the last composing character instead of committing it!
             ic.setComposingText("", 1)
-            ic.finishComposingText()
-        } else if (action.commitText.isNotEmpty() || !composer.isComposing) {
             ic.finishComposingText()
         }
         keyboardView?.setComposingState(action.previewLabel.ifEmpty { action.composingText }, action.candidates)
@@ -558,9 +570,18 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
     /**
      * Guards against host chat apps (Messenger, Zalo, Telegram, etc.) clearing the EditText
      * when the user taps the app's own Send button without properly clearing composing state.
+     * Skips blocking Binder IPC during rapid typing (< 650ms between taps unless flagged).
      */
     private fun syncComposerWithEditor() {
-        if (!composer.isComposing) return
+        if (!composer.isComposing) {
+            editorSyncPending = false
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (!editorSyncPending && lastKeystrokeMs > 0L && (now - lastKeystrokeMs) < 650L) {
+            return
+        }
+        editorSyncPending = false
         val ic = currentInputConnection ?: return
         val composing = composer.composingText
         if (composing.isEmpty()) return

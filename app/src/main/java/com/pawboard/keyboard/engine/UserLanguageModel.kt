@@ -6,6 +6,7 @@ import android.text.InputType
 import com.pawboard.keyboard.config.MinimalJson
 import com.pawboard.keyboard.config.MinimalJson.Value
 import java.util.Locale
+import kotlin.math.abs
 
 data class UserLanguageSnapshot(
     val unigrams: Map<String, Int> = emptyMap(),
@@ -114,35 +115,88 @@ class UserLanguageModel(initial: UserLanguageSnapshot = UserLanguageSnapshot()) 
     }
 
     /**
-     * Suggests completions when typing a prefix, or next-word predictions when prefix is empty.
-     * Heavily weights user-learned words & transitions so suggestions reflect personal style.
+     * Suggests completions, diacritic-restored Vietnamese words ("khong" -> "không",
+     * "duoc" -> "được"), and QWERTY/transposition typo fixes ("bna" -> "bạn", "gelo" -> "hello").
+     * Always keeps the user's raw input as candidate #1 so nothing is hijacked silently.
      */
     fun suggestForPrefix(prefix: String, limit: Int = 6): List<String> {
         val raw = prefix.trim()
         if (raw.isEmpty()) return suggestNextWord(limit)
         val lower = raw.lowercase(Locale.getDefault())
+        val folded = TypoCorrector.foldVietnamese(lower)
         val isCapitalized = raw.first().isUpperCase()
+        val hasRawDiacritics = folded != lower
 
         val scored = linkedMapOf<String, Int>()
-        // 1. User learned bigram match (strongest signal!)
         val prev = lastWord
+
+        fun addScore(word: String, bonus: Int) {
+            if (word == lower) return
+            val existing = scored[word] ?: 0
+            if (bonus > existing || existing == 0) {
+                scored[word] = existing + bonus
+            }
+        }
+
+        // 1. User learned bigram match (strongest signal!)
         if (prev != null) {
             bigrams[prev]?.forEach { (word, count) ->
-                if (word.startsWith(lower) && word != lower) {
-                    scored[word] = (scored[word] ?: 0) + count * 18 + 25
+                val wf = TypoCorrector.foldVietnamese(word)
+                when {
+                    word.startsWith(lower) -> addScore(word, count * 20 + 45)
+                    !hasRawDiacritics && wf == folded -> addScore(word, count * 20 + 42)
+                    !hasRawDiacritics && wf.startsWith(folded) -> addScore(word, count * 14 + 30)
                 }
             }
         }
-        // 2. User learned unigrams
+
+        // 2. User learned unigrams (exact prefix + diacritic-folded match + typo fix!)
         unigrams.forEach { (word, count) ->
-            if (word.startsWith(lower) && word != lower) {
-                scored[word] = (scored[word] ?: 0) + count * 8 + 10
+            val wf = TypoCorrector.foldVietnamese(word)
+            when {
+                word.startsWith(lower) -> addScore(word, count * 8 + 22)
+                !hasRawDiacritics && wf == folded -> addScore(word, count * 8 + 28)
+                !hasRawDiacritics && wf.startsWith(folded) -> addScore(word, count * 6 + 16)
+                lower.length >= 2 -> {
+                    val cost = TypoCorrector.typoCost(folded, wf)
+                    if (cost != null) {
+                        val typoBonus = ((1.2f - cost) * 18f).toInt() + count * 4
+                        addScore(word, typoBonus)
+                    }
+                }
             }
         }
-        // 3. Built-in everyday Vietnamese + English seeds (lower priority than learned style)
+
+        // 3. Built-in everyday Vietnamese + English frequency dictionary
+        //    (diacritic-restored exact matches rank ahead of generic completions!)
+        SEED_EXACT_FOLDED[folded]?.forEachIndexed { idx, word ->
+            if (word != lower) {
+                val base = if (!hasRawDiacritics) 34 else 20
+                addScore(word, maxOf(8, base - idx * 3))
+            }
+        }
         SEED_WORDS.forEachIndexed { idx, word ->
-            if (word.startsWith(lower) && word != lower && !scored.containsKey(word)) {
-                scored[word] = maxOf(1, 6 - idx / 25)
+            if (word == lower || scored.containsKey(word)) return@forEachIndexed
+            val wf = SEED_FOLDED[idx]
+            val freqRank = maxOf(1, 10 - idx / 45)
+            when {
+                word.startsWith(lower) -> addScore(word, freqRank + 6)
+                !hasRawDiacritics && wf.startsWith(folded) -> addScore(word, freqRank + 3)
+            }
+        }
+
+        // 4. Typo fallback across built-in dictionary when few strong matches exist
+        if (lower.length in 2..14 && scored.size < limit * 2) {
+            val maxCost = if (lower.length <= 3) 0.60f else 1.15f
+            SEED_WORDS.forEachIndexed { idx, word ->
+                if (word == lower || scored.containsKey(word)) return@forEachIndexed
+                val wf = SEED_FOLDED[idx]
+                if (abs(wf.length - folded.length) > 1) return@forEachIndexed
+                val cost = TypoCorrector.typoCost(folded, wf, maxCost)
+                if (cost != null) {
+                    val rank = ((1.25f - cost) * 16f).toInt() + maxOf(1, 6 - idx / 80)
+                    addScore(word, rank)
+                }
             }
         }
 
@@ -237,44 +291,115 @@ class UserLanguageModel(initial: UserLanguageSnapshot = UserLanguageSnapshot()) 
         }
 
         private val SEED_WORDS = listOf(
-            // Common Vietnamese
-            "bạn", "mình", "tôi", "anh", "chị", "em", "không", "có", "được", "rồi", "đang", "sẽ",
-            "hôm", "nay", "mai", "qua", "giờ", "làm", "gì", "đâu", "sao", "nào", "thế", "nhé", "nha",
-            "ạ", "ơi", "với", "của", "cho", "là", "và", "mà", "nhưng", "vì", "nên", "nếu", "thì",
-            "cảm", "ơn", "xin", "lỗi", "chào", "ngủ", "ngon", "ăn", "cơm", "chưa", "đi", "về", "nhà",
-            "học", "chơi", "thích", "yêu", "nhớ", "vui", "buồn", "đẹp", "xinh", "dễ", "thương", "quá",
-            "luôn", "lắm", "rất", "hơi", "chút", "bây", "tuần", "tháng", "năm", "sáng", "trưa", "tối",
-            "bàn", "phím", "điện", "thoại", "nhắn", "tin", "gửi", "ảnh", "chụp", "màn", "hình",
-            "okie", "haha", "hihi", "mèo", "cún",
-            // Common English
-            "hello", "thanks", "thank", "please", "sorry", "happy", "today", "tomorrow", "morning",
-            "night", "good", "great", "cute", "nice", "love", "like", "know", "think", "really",
-            "because", "before", "after", "about", "always", "friend", "please", "would", "could",
-            "should", "what", "when", "where", "which", "with", "your", "have", "just", "very"
-        )
+            // Core everyday Vietnamese (ordered roughly by daily chat frequency)
+            "bạn", "mình", "anh", "em", "không", "có", "được", "rồi", "đang", "sẽ", "là", "và",
+            "của", "cho", "với", "tôi", "chị", "nhà", "đi", "về", "làm", "gì", "đâu", "sao", "nào",
+            "thế", "nhé", "nha", "ơi", "mà", "nhưng", "vì", "nên", "nếu", "thì", "đã", "chưa", "cũng",
+            "nhiều", "ít", "hôm", "nay", "mai", "qua", "giờ", "bây", "lúc", "này", "kia", "đó", "đây",
+            "yêu", "nhớ", "thích", "vui", "buồn", "đẹp", "xinh", "dễ", "thương", "ngoan", "giỏi", "khỏe",
+            "ăn", "cơm", "uống", "nước", "ngủ", "ngon", "chào", "cảm", "ơn", "xin", "lỗi", "tạm", "biệt",
+            "rất", "quá", "lắm", "luôn", "hơi", "chút", "tí", "nhanh", "chậm", "lâu", "mới", "cũ", "tốt",
+            "xấu", "đúng", "sai", "hay", "dở", "khó", "thật", "thực", "tự", "nói", "chuyện", "nhắn", "tin",
+            "gọi", "gặp", "chơi", "học", "nghe", "nhìn", "thấy", "biết", "hiểu", "nghĩ", "muốn", "cần",
+            "phải", "nên", "thử", "chờ", "đợi", "lấy", "đưa", "cho", "gửi", "nhận", "mở", "đóng", "tắt",
+            "bật", "xem", "đọc", "viết", "gõ", "xóa", "sửa", "tìm", "mua", "bán", "trả", "tiền", "tặng",
+            "chúc", "mừng", "sinh", "nhật", "sáng", "trưa", "chiều", "tối", "đêm", "tuần", "tháng", "năm",
+            "mùa", "mưa", "nắng", "gió", "lạnh", "nóng", "ấm", "mát", "mệt", "đau", "bận", "rảnh", "về",
+            "người", "ta", "ai", "mọi", "tất", "cả", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy",
+            "tám", "chín", "mười", "trăm", "nghìn", "lần", "cái", "chiếc", "con", "bộ", "tấm", "bức",
+            "cuộc", "đời", "ngày", "tình", "cậu", "tớ", "chúng", "bọn", "họ", "nó", "ông", "bà", "bố",
+            "mẹ", "ba", "má", "vợ", "chồng", "bàn", "phím", "điện", "thoại", "máy", "tính", "ảnh", "chụp",
+            "màn", "hình", "tiếng", "việt", "cập", "nhật", "bản", "phiên", "lỗi", "chậm", "mượt", "ổn",
+            "hạnh", "phúc", "bình", "an", "may", "mắn", "cố", "gắng", "lên", "xuống", "trong", "ngoài",
+            "trên", "dưới", "trước", "sau", "giữa", "bên", "cạnh", "gần", "xa", "đến", "tới", "ra", "vào",
+            "lại", "nữa", "thêm", "bớt", "hết", "đầy", "vừa", "đủ", "thiếu", "quên", "chắc", "hình", "như",
+            "đâu", "lẽ", "chỉ", "mỗi", "vẫn", "còn", "từng", "khi", "lúc", "nãy", "sớm", "muộn", "trễ",
+            "liền", "ngay", "tới", "luôn", "thôi", "để", "giúp", "nhờ", "hỏi", "trả", "lời", "dậy", "nghỉ",
+            "tắm", "đi", "chạy", "bước", "đứng", "ngồi", "nằm", "ôm", "hôn", "cười", "khóc", "giận", "dỗi",
+            "sợ", "lo", "yên", "tâm", "thương", "quý", "trân", "trọng", "kỷ", "niệm", "thời", "gian", "việc",
+            "học", "bài", "thi", "điểm", "sách", "nhạc", "phim", "trà", "sữa", "cà", "phê", "bánh", "mì",
+            "phở", "bún", "lẩu", "gà", "bò", "cá", "rau", "trái", "cây", "hoa", "quà", "xe", "đường", "phố",
+            "quán", "trường", "lớp", "công", "ty", "phòng", "giường", "áo", "quần", "giày", "mũ", "túi", "kính",
+            "mèo", "cún", "chó", "bé", "cưng", "nhỏ", "lớn", "cao", "thấp", "gầy", "mập", "trắng", "đen",
+            "đỏ", "xanh", "vàng", "hồng", "tím", "cam", "nâu", "xám", "sáng", "tối", "lạ", "quen", "rõ",
+            "nhầm", "vậy", "đấy", "đấy", "chứ", "nhỉ", "ha", "hả", "à", "ừ", "ừm", "vâng", "dạ", "kệ",
+            "đừng", "hãy", "cứ", "mang", "theo", "cùng", "riêng", "chung", "hôm", "nay", "thật", "sự",
+            "okie", "haha", "hihi", "hehe", "iu",
+            // Core everyday English
+            "the", "you", "and", "that", "have", "for", "not", "with", "this", "but", "his", "from",
+            "they", "say", "her", "she", "will", "one", "all", "would", "there", "their", "what", "about",
+            "which", "when", "make", "can", "like", "time", "just", "know", "take", "people", "into",
+            "year", "your", "good", "some", "could", "them", "see", "other", "than", "then", "now", "look",
+            "only", "come", "its", "over", "think", "also", "back", "after", "use", "two", "how", "our",
+            "work", "first", "well", "way", "even", "new", "want", "because", "any", "these", "give",
+            "day", "most", "hello", "hey", "thanks", "thank", "please", "sorry", "happy", "today",
+            "tomorrow", "morning", "night", "afternoon", "evening", "great", "cute", "nice", "love",
+            "miss", "always", "never", "really", "very", "pretty", "sweet", "sleep", "home", "food",
+            "wait", "sure", "okay", "yeah", "right", "wrong", "better", "best", "feel", "need", "call",
+            "send", "photo", "text", "message", "friend", "family", "update", "version", "keyboard",
+            "phone", "screen", "check", "later", "soon", "again", "maybe", "still", "already", "together"
+        ).distinct()
+
+        private val SEED_FOLDED: List<String> = SEED_WORDS.map { TypoCorrector.foldVietnamese(it) }
+
+        private val SEED_EXACT_FOLDED: Map<String, List<String>> = buildMap<String, MutableList<String>> {
+            SEED_WORDS.forEachIndexed { idx, word ->
+                val f = SEED_FOLDED[idx]
+                getOrPut(f) { mutableListOf() }.add(word)
+            }
+        }
 
         private val SEED_BIGRAMS = mapOf(
-            "hôm" to listOf("nay", "qua", "trước"),
+            "anh" to listOf("yêu", "ơi", "đang", "cũng", "nhớ", "biết"),
+            "em" to listOf("ơi", "yêu", "đang", "có", "nhớ", "ngủ"),
+            "mình" to listOf("đang", "đã", "không", "muốn", "thấy", "cũng"),
+            "bạn" to listOf("ơi", "khỏe", "đang", "có", "muốn", "ăn"),
+            "tôi" to listOf("đang", "muốn", "không", "nghĩ", "biết"),
+            "hôm" to listOf("nay", "qua", "kia", "trước"),
+            "ngày" to listOf("mai", "nào", "mới", "vui"),
             "cảm" to listOf("ơn"),
             "xin" to listOf("lỗi", "chào"),
-            "ngủ" to listOf("ngon"),
-            "ăn" to listOf("cơm", "chưa", "gì"),
-            "dễ" to listOf("thương", "làm", "dùng"),
+            "ngủ" to listOf("ngon", "chưa", "sớm"),
+            "ăn" to listOf("cơm", "chưa", "gì", "sáng"),
+            "uống" to listOf("nước", "gì", "trà", "cà"),
+            "dễ" to listOf("thương", "làm", "dùng", "hiểu"),
+            "đang" to listOf("làm", "ở", "đi", "ăn", "nghĩ"),
+            "đi" to listOf("chơi", "làm", "ăn", "ngủ", "về"),
+            "về" to listOf("nhà", "rồi", "chưa", "sớm"),
+            "chưa" to listOf("có", "biết", "xong", "về", "ăn"),
+            "muốn" to listOf("đi", "ăn", "nói", "gặp", "ôm"),
+            "cũng" to listOf("được", "vui", "nhớ", "muốn", "có"),
+            "làm" to listOf("gì", "sao", "được", "xong", "việc"),
+            "không" to listOf("có", "biết", "được", "sao", "phải"),
+            "có" to listOf("thể", "gì", "không", "chuyện", "mới"),
+            "sao" to listOf("vậy", "thế", "không", "rồi", "lại"),
+            "nhớ" to listOf("em", "anh", "bạn", "nhà", "nhiều"),
+            "yêu" to listOf("em", "anh", "nhiều", "thương"),
+            "thích" to listOf("em", "anh", "lắm", "quá"),
+            "chúc" to listOf("bạn", "em", "anh", "ngủ", "mừng"),
+            "trà" to listOf("sữa"),
+            "cà" to listOf("phê"),
             "bàn" to listOf("phím"),
             "chụp" to listOf("màn"),
             "màn" to listOf("hình"),
             "điện" to listOf("thoại"),
             "nhắn" to listOf("tin"),
-            "bạn" to listOf("ơi", "khỏe", "đang", "có"),
-            "mình" to listOf("đang", "đã", "không", "muốn", "thấy"),
-            "làm" to listOf("gì", "sao", "được", "xong"),
-            "không" to listOf("có", "biết", "được", "sao"),
+            "tiếng" to listOf("việt"),
+            "cập" to listOf("nhật"),
+            "phiên" to listOf("bản"),
             "bây" to listOf("giờ"),
-            "chào" to listOf("bạn", "anh", "chị", "em"),
-            "thank" to listOf("you"),
-            "good" to listOf("morning", "night", "luck"),
+            "chào" to listOf("bạn", "anh", "chị", "em", "buổi"),
+            "tối" to listOf("nay", "qua", "vui"),
+            "sáng" to listOf("nay", "mai", "vui"),
+            "thank" to listOf("you", "so"),
+            "thanks" to listOf("for", "so", "a"),
+            "good" to listOf("morning", "night", "luck", "job"),
+            "happy" to listOf("day", "birthday", "to"),
             "how" to listOf("are", "about", "is"),
-            "i" to listOf("am", "will", "want", "think", "love")
+            "love" to listOf("you", "it", "this"),
+            "miss" to listOf("you", "so"),
+            "see" to listOf("you", "soon"),
+            "i" to listOf("am", "will", "want", "think", "love", "miss")
         )
     }
 }

@@ -1,8 +1,8 @@
 {
-  "versionCode": 13,
-  "versionName": "0.5.3",
+  "versionCode": 14,
+  "versionName": "0.5.4",
   "apkUrl": "https://drive.usercontent.google.com/download?id=1QMrEem5C72ElL4BZdgsxQkgrsN2SVHCn&export=download&confirm=t",
-  "sha256": "bf988cfb16c844fb34a11d19b115641a64bff325157c55e4130b2f0a1a2800f6",
-  "sizeBytes": 6688762,
-  "changelog": "Tự động kiểm tra & thông báo phiên bản mới khi mở app (chọn Cập nhật ngay 1 chạm hoặc Để sau, tự dự phòng Drive nếu GitHub tạm chậm, không trễ cache CDN); thiết kế lại hoàn toàn NanBao & Kính Đen từ đầu theo phong cách chibi tối giản dễ thương (chỉ giữ đặc điểm đặc trưng: tóc nâu dài + mái bay + dây chuyền V bạc + túi chéo beige + vòng tay bạc cho NanBao; tóc đen bồng mềm + kính đen bạc xuyên thấu thấy rõ mắt + áo đen cổ V trắng cho Kính Đen), vươn tay gõ phím liền mạch; 52/52 test pass."
+  "sha256": "d829d563874d7eb78b38d47d7a85ce3a397a19c5ca9664cee8ec2bdde25bf10d",
+  "sizeBytes": 6725941,
+  "changelog": "Nâng cấp toàn diện bộ gõ (4 hạng mục): (1) Giảm mạnh độ trễ khi gõ nhanh — bỏ gọi Binder IPC chặn luồng mỗi phím, batch commitText+composing, lưu đổi ngôn ngữ bất đồng bộ & cache Vibrator/VibrationEffect; (2) Chống nuốt phím & bấm nhầm — sửa multi-touch không rơi phím VI/EN/123/ABC, giữ hysteresis 28% chống nhảy phím hàng xóm khi lướt ngón, chống bấm nhầm Space/VI-EN ở khe dưới hàng z..m, sửa tọa độ ACTION_UP; (3) Thêm TypoCorrector & từ điển Việt-Anh mở rộng — gợi ý tự thêm dấu (khong→không, duoc→được, nguoi→người), sửa đảo phím & bấm nhầm phím kề (bna→bạn, gello→hello, tahnk→thank, nsy→nay), 55+ bigram dự đoán từ kế tiếp; (4) Tinh chỉnh Telex — chỉ áp dụng lặp a/e/o khi đuôi vần hợp lệ (chống biến dạng mala/lava/lolo/solo), chặn 'ưă' ở chưa+w; 57/57 test pass."
 }

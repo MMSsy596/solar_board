@@ -182,6 +182,12 @@ class PawKeyboardView @JvmOverloads constructor(
     private val mascotState = MascotState()
     private val mascotRenderer = MascotRenderer()
     private val soundEngine = KeySoundEngine(context)
+    private var cachedVibrator: Vibrator? = null
+    private var cachedVibratorResolved = false
+    private var cachedTapEffectMs = -1L
+    private var cachedTapEffect: VibrationEffect? = null
+    private var cachedTickEffectMs = -1L
+    private var cachedTickEffect: VibrationEffect? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private var deleteRepeatCount = 0
@@ -415,6 +421,7 @@ class PawKeyboardView @JvmOverloads constructor(
     }
 
     fun setComposingState(preview: String, items: List<String>) {
+        if (preview == composingPreview && items == candidates && drawer == QuickDrawer.NONE) return
         composingPreview = preview
         candidates = items
         if (preview.isNotEmpty() && drawer != QuickDrawer.NONE) {
@@ -1449,7 +1456,8 @@ class PawKeyboardView @JvmOverloads constructor(
                             rebuildGeometry(width.toFloat())
                             pressedKeyId = null
                             pressedKeyRect = null
-                        } else if (prev.spec.type == KeyType.CHAR || prev.spec.type == KeyType.SPACE || prev.spec.type == KeyType.ENTER) {
+                        } else if (prev.spec.type != KeyType.BACKSPACE) {
+                            // Flush ANY pending key on fast thumb roll (never drop LANGUAGE / 123 / ABC!)
                             if (!longPressTriggered) dispatchKey(prev.spec)
                             pressedKeyId = null
                             pressedKeyRect = null
@@ -1457,7 +1465,7 @@ class PawKeyboardView @JvmOverloads constructor(
                     }
                     handler.removeCallbacks(deleteRepeatRunnable)
                     activePointerId = newPtrId
-                    handleDownAt(event.getX(idx), event.getY(idx), geo)
+                    handleDownAt(event.getX(idx), event.getY(idx), geometry ?: geo)
                 }
                 return true
             }
@@ -1540,6 +1548,18 @@ class PawKeyboardView @JvmOverloads constructor(
                 }
 
                 if (!isDeleteRepeating && !longPressTriggered) {
+                    val current = pressedKeyRect
+                    if (current != null) {
+                        // Stick to current key across tiny thumb micro-rolls so adjacent letters don't flip!
+                        val slopX = current.bounds.width * 0.28f
+                        val slopY = current.bounds.height * 0.28f
+                        val stillWithinSlop =
+                            x >= current.bounds.left - slopX &&
+                                x <= current.bounds.right + slopX &&
+                                y >= current.bounds.top - slopY &&
+                                y <= current.bounds.bottom + slopY
+                        if (stillWithinSlop) return true
+                    }
                     val hit = geo.hitTestKey(x, y)
                     if (hit != null && hit.spec.id != pressedKeyId) {
                         handler.removeCallbacks(longPressRunnable)
@@ -1573,7 +1593,10 @@ class PawKeyboardView @JvmOverloads constructor(
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (event.actionMasked == MotionEvent.ACTION_UP) {
-                    finishActiveTouch(event.x, event.y)
+                    val ptrIdx = event.findPointerIndex(activePointerId)
+                    val upX = if (ptrIdx >= 0) event.getX(ptrIdx) else event.x
+                    val upY = if (ptrIdx >= 0) event.getY(ptrIdx) else event.y
+                    finishActiveTouch(upX, upY)
                 } else {
                     handler.removeCallbacks(deleteRepeatRunnable)
                     handler.removeCallbacks(longPressRunnable)
@@ -1926,24 +1949,41 @@ class PawKeyboardView @JvmOverloads constructor(
 
     private fun playLightTick() {
         if (config.typing.hapticEnabled && config.typing.hapticStrengthMs > 0) {
-            triggerHaptic((config.typing.hapticStrengthMs / 2).coerceAtLeast(4).toLong())
+            triggerHaptic((config.typing.hapticStrengthMs / 2).coerceAtLeast(4).toLong(), isTick = true)
         }
     }
 
-    private fun triggerHaptic(ms: Long) {
+    private fun triggerHaptic(ms: Long, isTick: Boolean = false) {
         runCatching {
-            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val mgr = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-                mgr?.defaultVibrator
+            val vibrator = if (cachedVibratorResolved) {
+                cachedVibrator
             } else {
-                @Suppress("DEPRECATION")
-                context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-            }
+                cachedVibratorResolved = true
+                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+                } else {
+                    @Suppress("DEPRECATION")
+                    context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                }).also { cachedVibrator = it }
+            } ?: return
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator?.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+                val effect = if (isTick) {
+                    if (cachedTickEffectMs != ms || cachedTickEffect == null) {
+                        cachedTickEffectMs = ms
+                        cachedTickEffect = VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE)
+                    }
+                    cachedTickEffect!!
+                } else {
+                    if (cachedTapEffectMs != ms || cachedTapEffect == null) {
+                        cachedTapEffectMs = ms
+                        cachedTapEffect = VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE)
+                    }
+                    cachedTapEffect!!
+                }
+                vibrator.vibrate(effect)
             } else {
                 @Suppress("DEPRECATION")
-                vibrator?.vibrate(ms)
+                vibrator.vibrate(ms)
             }
         }
     }
