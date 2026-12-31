@@ -1152,27 +1152,30 @@ class PawKeyboardView @JvmOverloads constructor(
         when (mediaTab) {
             MediaTab.EMOJI -> {
                 val cats = listOf("🕘") + MediaLibrary.EMOJI_CATEGORIES.map { it.first }
-                val cw = (geo.widthPx - pad * 2f - gap * (cats.size - 1)) / cats.size
+                val catGap = 4f * d
+                val catH = 32f * d
+                val cw = (geo.widthPx - pad * 2f - catGap * (cats.size - 1)) / cats.size
                 cats.forEachIndexed { i, ic ->
-                    val r = RectF(pad + i * (cw + gap), bodyTop, pad + i * (cw + gap) + cw, bodyTop + 26f * d)
+                    val r = RectF(pad + i * (cw + catGap), bodyTop, pad + i * (cw + catGap) + cw, bodyTop + catH)
                     drawerHits.add(DrawerHit("ecat:$i", r))
                     keyPaint.color = if (emojiCategoryIdx == i) c.composingPillBg else c.keyBg
-                    canvas.drawRoundRect(r, 8f * d, 8f * d, keyPaint)
-                    textPaint.textSize = 14f * d
+                    canvas.drawRoundRect(r, 9f * d, 9f * d, keyPaint)
+                    textPaint.textSize = 18f * d
                     textPaint.color = c.keyText
                     canvas.drawText(ic, r.centerX(), r.centerY() - (textPaint.descent() + textPaint.ascent()) * 0.5f, textPaint)
                 }
                 val emojis = if (emojiCategoryIdx == 0) recentEmojis else MediaLibrary.EMOJI_CATEGORIES[emojiCategoryIdx - 1].second
-                val gTop = bodyTop + 34f * d
-                val cols = 8
+                val gTop = bodyTop + catH + 6f * d
+                val cols = 6
                 val cellW = (geo.widthPx - pad * 2f) / cols
-                val cellH = 38f * d
+                val cellH = 50f * d
                 val rows = (emojis.size + cols - 1) / cols
                 drawerMaxScrollY = (rows * cellH - (bodyBottom - gTop)).coerceAtLeast(0f)
                 drawerScrollY = drawerScrollY.coerceIn(0f, drawerMaxScrollY)
 
                 canvas.save()
                 canvas.clipRect(0f, gTop, geo.widthPx, bodyBottom)
+                textPaint.textSize = 30f * d
                 emojis.forEachIndexed { i, em ->
                     val row = i / cols
                     val col = i % cols
@@ -1181,7 +1184,6 @@ class PawKeyboardView @JvmOverloads constructor(
                     if (t + cellH <= gTop || t >= bodyBottom) return@forEachIndexed
                     val r = RectF(l, t, l + cellW, t + cellH)
                     drawerHits.add(DrawerHit("emoji:$em", RectF(r.left, max(r.top, gTop), r.right, minOf(r.bottom, bodyBottom))))
-                    textPaint.textSize = 23f * d
                     canvas.drawText(em, r.centerX(), r.centerY() - (textPaint.descent() + textPaint.ascent()) * 0.5f, textPaint)
                 }
                 canvas.restore()
@@ -1190,7 +1192,7 @@ class PawKeyboardView @JvmOverloads constructor(
             MediaTab.KAOMOJI -> {
                 val cols = 3
                 val cellW = (geo.widthPx - pad * 2f - gap * (cols - 1)) / cols
-                val cellH = 36f * d
+                val cellH = 42f * d
                 val rows = (MediaLibrary.KAOMOJI_LIST.size + cols - 1) / cols
                 drawerMaxScrollY = (rows * (cellH + gap) - (bodyBottom - bodyTop)).coerceAtLeast(0f)
                 drawerScrollY = drawerScrollY.coerceIn(0f, drawerMaxScrollY)
@@ -1208,7 +1210,7 @@ class PawKeyboardView @JvmOverloads constructor(
                     keyPaint.color = c.keyBg
                     canvas.drawRoundRect(r, 10f * d, 10f * d, keyPaint)
                     textPaint.color = c.keyText
-                    textPaint.textSize = 12f * d
+                    textPaint.textSize = 13f * d
                     canvas.drawText(kao, r.centerX(), r.centerY() - (textPaint.descent() + textPaint.ascent()) * 0.5f, textPaint)
                 }
                 canvas.restore()

@@ -138,7 +138,7 @@ class MascotRenderer {
                 // Two cute chubby legs standing on toolbar edge
                 paint.style = Paint.Style.FILL
                 paint.color = legColor
-                for (dir in listOf(-1f, 1f)) {
+                for (dir in LR_DIRS) {
                     rect.set(cx + dir * 7.2f * s - 5.2f * s, cy + 12f * s, cx + dir * 7.2f * s + 5.2f * s, cy + 29f * s)
                     canvas.drawRoundRect(rect, 4.5f * s, 4.5f * s, paint)
                     if (config.species == MascotSpecies.NANBAO) {
@@ -543,7 +543,7 @@ class MascotRenderer {
             canvas.drawArc(rect, 15f, 150f, false, strokePaint)
         } else {
             val scaleY = (1f - state.blinkProgress * 0.65f).coerceIn(0.32f, 1f)
-            for (dir in listOf(-1f, 1f)) {
+            for (dir in LR_DIRS) {
                 val ex = cx + dir * exOff
                 paint.color = Color.WHITE
                 rect.set(ex - er, ey - er * scaleY, ex + er, ey + er * scaleY)
@@ -674,7 +674,7 @@ class MascotRenderer {
             canvas.drawArc(rect, 15f, 150f, false, strokePaint)
         } else {
             val scaleY = (1f - state.blinkProgress * 0.65f).coerceIn(0.32f, 1f)
-            for (dir in listOf(-1f, 1f)) {
+            for (dir in LR_DIRS) {
                 val ex = cx + dir * exOff
                 paint.style = Paint.Style.FILL
                 paint.color = Color.WHITE
@@ -826,7 +826,7 @@ class MascotRenderer {
             canvas.drawArc(rect, 190f, 160f, false, strokePaint)
         } else {
             val scaleY = (1f - state.blinkProgress * 0.65f).coerceIn(0.32f, 1f)
-            for (dir in listOf(-1f, 1f)) {
+            for (dir in LR_DIRS) {
                 val ex = cx + dir * exOff
                 val px = ex + lookX * 0.75f
                 val py = ey + lookY * 0.65f * scaleY
@@ -978,7 +978,7 @@ class MascotRenderer {
             }
             MascotSpecies.BUNNY -> {
                 // Tall slightly tilted bunny ears
-                for (dir in listOf(-1f, 1f)) {
+                for (dir in LR_DIRS) {
                     canvas.save()
                     canvas.rotate(dir * 7f, cx + dir * 9f * s, cy - 8f * s)
                     paint.color = body
@@ -1000,7 +1000,7 @@ class MascotRenderer {
                 drawRoundedEar(canvas, cx + 21f * s, cy - 2f * s, cx + 18f * s, cy - 24f * s, cx + 5f * s, cy - 11f * s, body, inner, s, isLightBody, contourColor)
             }
             MascotSpecies.BEAR -> {
-                for (dir in listOf(-1f, 1f)) {
+                for (dir in LR_DIRS) {
                     val ex = cx + dir * 15f * s
                     val ey = cy - 14f * s
                     paint.color = body
@@ -1015,7 +1015,7 @@ class MascotRenderer {
                 }
             }
             MascotSpecies.FROG -> {
-                for (dir in listOf(-1f, 1f)) {
+                for (dir in LR_DIRS) {
                     val ex = cx + dir * 11.5f * s
                     val ey = cy - 13f * s
                     paint.color = body
@@ -1111,7 +1111,7 @@ class MascotRenderer {
         } else {
             paint.style = Paint.Style.FILL
             val scaleY = (1f - state.blinkProgress * 0.65f).coerceIn(0.32f, 1f)
-            for (dir in listOf(-1f, 1f)) {
+            for (dir in LR_DIRS) {
                 val ex = cx + dir * eyeOffsetX
                 val ey = cy + eyeOffsetY
                 paint.color = config.eyeColor
@@ -1167,7 +1167,7 @@ class MascotRenderer {
                 canvas.drawArc(rect, 15f, 165f, false, strokePaint)
                 strokePaint.color = if (isLightBody) 0x55403030 else 0x88FFFFFF.toInt()
                 strokePaint.strokeWidth = 1.0f * s
-                for (dir in listOf(-1f, 1f)) {
+                for (dir in LR_DIRS) {
                     canvas.drawLine(cx + dir * 15f * s, cy + 2.2f * s, cx + dir * 25f * s, cy + 0.6f * s, strokePaint)
                     canvas.drawLine(cx + dir * 15f * s, cy + 5.0f * s, cx + dir * 25.5f * s, cy + 5.2f * s, strokePaint)
                 }
@@ -1311,5 +1311,6 @@ class MascotRenderer {
         private const val SOLAR_OUTLINE = 0xFFC96B1E.toInt()
         private const val SOLAR_CHEEK = 0xFFFF9678.toInt()
         private const val SOLAR_EYE = 0xFF3E2314.toInt()
+        private val LR_DIRS = floatArrayOf(-1f, 1f)
     }
 }

@@ -1,8 +1,8 @@
 {
-  "versionCode": 10,
-  "versionName": "0.5.0",
+  "versionCode": 11,
+  "versionName": "0.5.1",
   "apkUrl": "https://drive.usercontent.google.com/download?id=1QMrEem5C72ElL4BZdgsxQkgrsN2SVHCn&export=download&confirm=t",
-  "sha256": "7c634f5ee9c4ca54867b2f3c79d7d5a882f9c8cfbaad4a18588b6aa52bf0e96c",
-  "sizeBytes": 6831419,
-  "changelog": "Đổi tên app thành SolarBoard với icon mặt trời mới & theme Solar Glow; thêm pet Solar có tia nắng xoay, hào quang, sao lấp lánh, đổi màu đỏ khi giữ xóa & tương tác chạm/xoa đầu; sửa bỏ dấu sau khi xóa dấu cách (â + Space + ⌫ + s → ấ); mặc định bỏ dấu kiểu cũ chuẩn Gboard/Laban Key (hòa, xóa, khỏe, thủy, tùy) kèm công tắc kiểu mới & tự nâng ưo→ươ; chuyển nguồn cập nhật sang GitHub MMSsy596/solar_board."
+  "sha256": "00e5be31d6c6a1137b89aeb253605ba37df0691cdc9d4dfb3ceb9b3167367430",
+  "sizeBytes": 6680802,
+  "changelog": "Mở rộng khay Emoji lên 7 danh mục (~390 emoji) + 30 kaomoji với kích thước lớn hơn (6 cột × 50dp, chữ 30sp bấm dễ hơn nhiều); tối ưu vòng vẽ pet (zero GC allocation); vượt 50/50 kiểm thử gõ tiếng Việt, bố cục & stress test 39.000 phím (1.88 µs/phím)."
 }
