@@ -1,12 +1,18 @@
 package com.pawboard.keyboard.engine
 
 /**
- * Pure Kotlin Vietnamese Telex composer.
- * Handles vowel modifiers (aa, aw, ee, oo, ow, uw, dd), tones (s, f, r, x, j, z),
- * Vietnamese syllable tone placement, case preservation, and repeat-key undo.
+ * Pure Kotlin Vietnamese Telex composer (UniKey/EVKey-style free-position Telex).
+ * Handles:
+ *  - Vowel modifiers: aa -> â, aw -> ă, ee -> ê, oo -> ô, ow -> ơ, uw -> ư, uo+w -> ươ
+ *  - Standalone w -> ư (and ww -> w undo)
+ *  - Free-position dd -> đ (e.g., dd -> đ, ddi -> đi, did -> đi, duongd -> đương) with undo (didd -> did)
+ *  - Proper onset glide handling for "qu" (quơ, quý, quả) and "gi" (giờ, gì, giường)
+ *  - Tones: s (sắc), f (huyền), r (hỏi), x (ngã), j (nặng), z (remove tone) + double-key undo
+ *  - Standard modern Vietnamese tone placement + case preservation
  */
 class TelexEngine {
     private val buffer = StringBuilder()
+    private var lastWasStandaloneW: Boolean = false
 
     val composingText: String
         get() = buffer.toString()
@@ -16,22 +22,32 @@ class TelexEngine {
 
     fun reset() {
         buffer.clear()
+        lastWasStandaloneW = false
     }
 
     fun restoreComposing(text: String) {
         buffer.clear()
         buffer.append(text)
+        lastWasStandaloneW = false
     }
 
     fun backspace(): Boolean {
         if (buffer.isEmpty()) return false
         buffer.deleteCharAt(buffer.length - 1)
+        lastWasStandaloneW = false
         return true
     }
 
     fun processChar(rawChar: Char): String {
         val current = buffer.toString()
-        val updated = applyTelex(current, rawChar)
+        val lower = rawChar.lowercaseChar()
+        val updated = if (lower == 'w' && lastWasStandaloneW && current.equals("ư", ignoreCase = true)) {
+            lastWasStandaloneW = false
+            applyCase('w', current[0].isUpperCase()).toString()
+        } else {
+            lastWasStandaloneW = current.isEmpty() && lower == 'w'
+            applyTelex(current, rawChar)
+        }
         buffer.clear()
         buffer.append(updated)
         return updated
@@ -46,7 +62,6 @@ class TelexEngine {
             'j' to 5  // nặng
         )
 
-        // Each base vowel maps to [none, sắc, huyền, hỏi, ngã, nặng]
         private val VOWEL_TABLE: Map<Char, String> = mapOf(
             'a' to "aáàảãạ",
             'ă' to "ăắằẳẵặ",
@@ -71,21 +86,34 @@ class TelexEngine {
         }
 
         private val CIRCUMFLEX_OR_BREVE = setOf('ă', 'â', 'ê', 'ô', 'ơ', 'ư')
+        private val STANDALONE_W_CONSONANTS = setOf('b', 'c', 'd', 'đ', 'g', 'h', 'k', 'l', 'm', 'n', 'p', 'r', 's', 't', 'v', 'x')
 
         fun applyTelex(word: String, input: Char): String {
-            if (word.isEmpty()) return input.toString()
             val lower = input.lowercaseChar()
 
-            // dd -> đ, đ + d -> dd
+            // Leading standalone w -> ư (e.g., wf -> ừ, ws -> ứ, wng -> ưng, wocs -> ước)
+            if (word.isEmpty()) {
+                return if (lower == 'w') applyCase('ư', input.isUpperCase()).toString() else input.toString()
+            }
+
+            // Free-position dd -> đ and đ...d -> d...d (undo for English words like "did", "dad", "dead")
             if (lower == 'd') {
-                val dIdx = word.indexOfLast { it.lowercaseChar() == 'd' || it.lowercaseChar() == 'đ' }
-                if (dIdx >= 0 && dIdx == word.length - 1) {
-                    val ch = word[dIdx]
-                    if (ch.lowercaseChar() == 'd') {
-                        return word.substring(0, dIdx) + applyCase('đ', ch.isUpperCase())
+                val last = word.last()
+                if (last.lowercaseChar() == 'd') {
+                    return word.dropLast(1) + applyCase('đ', last.isUpperCase())
+                }
+                if (last.lowercaseChar() == 'đ') {
+                    return word.dropLast(1) + applyCase('d', last.isUpperCase()) + input
+                }
+                // Free-position leading d/đ when syllable has no other d after index 0
+                val first = word[0]
+                val hasOtherD = word.substring(1).any { it.lowercaseChar() == 'd' || it.lowercaseChar() == 'đ' }
+                if (!hasOtherD && hasVowel(word)) {
+                    if (first.lowercaseChar() == 'd') {
+                        return applyCase('đ', first.isUpperCase()) + word.substring(1)
                     }
-                    if (ch.lowercaseChar() == 'đ') {
-                        return word.substring(0, dIdx) + applyCase('d', ch.isUpperCase()) + input
+                    if (first.lowercaseChar() == 'đ') {
+                        return applyCase('d', first.isUpperCase()) + word.substring(1) + input
                     }
                 }
                 return word + input
@@ -94,16 +122,12 @@ class TelexEngine {
             // Tone removal with 'z'
             if (lower == 'z') {
                 val existingTone = findExistingTone(word)
-                return if (existingTone != 0) {
-                    setTone(word, 0)
-                } else {
-                    word + input
-                }
+                return if (existingTone != 0) setTone(word, 0) else word + input
             }
 
             // Tone keys: s, f, r, x, j
             val requestedTone = TONE_KEYS[lower]
-            if (requestedTone != null && hasVowel(word)) {
+            if (requestedTone != null && hasEffectiveVowel(word)) {
                 val existingTone = findExistingTone(word)
                 return if (existingTone == requestedTone) {
                     // Undo tone and append literal key (e.g., "cá" + "s" -> "cas")
@@ -114,7 +138,7 @@ class TelexEngine {
                 }
             }
 
-            // Vowel modifiers: aa, ee, oo
+            // Vowel modifiers: aa -> â, ee -> ê, oo -> ô
             if (lower == 'a' || lower == 'e' || lower == 'o') {
                 val targetBase = when (lower) {
                     'a' -> 'â'
@@ -126,7 +150,6 @@ class TelexEngine {
                     val (base, tone) = decompose(word[idx])
                     val isUpper = word[idx].isUpperCase()
                     return if (base == targetBase) {
-                        // Undo modifier (e.g., "â" + "a" -> "aa")
                         val plain = compose(lower, tone, isUpper)
                         reapplyTone(word.substring(0, idx) + plain + word.substring(idx + 1) + input)
                     } else {
@@ -134,26 +157,39 @@ class TelexEngine {
                         reapplyTone(word.substring(0, idx) + mod + word.substring(idx + 1))
                     }
                 }
-                return word + input
+                return reapplyTone(word + input)
             }
 
-            // Horn/breve modifier: w (aw -> ă, ow -> ơ, uw -> ư, uow -> ươ, standalone w -> ư)
+            // Horn/breve modifier: w (aw -> ă, ow -> ơ, uw -> ư, uo+w -> ươ, standalone w -> ư)
             if (lower == 'w') {
+                // Undo full "ươ" cluster back to "uow"
+                if (word.length >= 2) {
+                    val c1 = word[word.length - 2]
+                    val c2 = word[word.length - 1]
+                    val (b1, t1) = decompose(c1)
+                    val (b2, t2) = decompose(c2)
+                    if (b1 == 'ư' && b2 == 'ơ') {
+                        val restored = word.dropLast(2) +
+                            compose('u', t1, c1.isUpperCase()) +
+                            compose('o', t2, c2.isUpperCase()) + input
+                        return reapplyTone(restored)
+                    }
+                }
+
+                // Undo single ă/ơ/ư immediately at end of word
                 val last = word.last()
-                val lastLower = decompose(last).first
-                if (lastLower == 'ă' || lastLower == 'ơ' || lastLower == 'ư') {
-                    val undoBase = when (lastLower) {
+                val (lastBase, lastTone) = decompose(last)
+                if (lastBase == 'ă' || lastBase == 'ơ' || lastBase == 'ư') {
+                    val undoBase = when (lastBase) {
                         'ă' -> 'a'
                         'ơ' -> 'o'
                         else -> 'u'
                     }
-                    val (_, tone) = decompose(last)
-                    return reapplyTone(
-                        word.dropLast(1) + compose(undoBase, tone, last.isUpperCase()) + input
-                    )
+                    val restored = word.dropLast(1) + compose(undoBase, lastTone, last.isUpperCase()) + input
+                    return reapplyTone(restored)
                 }
 
-                // Special "uo" -> "ươ" anywhere in the last vowel cluster
+                // Special "uo" -> "ươ" (skips "qu" glide so "quow" -> "quơ", NOT "qươ"!)
                 val uoIdx = findLastUoCluster(word)
                 if (uoIdx >= 0) {
                     val uCh = word[uoIdx]
@@ -166,6 +202,7 @@ class TelexEngine {
                     return reapplyTone(replaced)
                 }
 
+                // Single a/o/u -> ă/ơ/ư (skips 'u' inside "qu" onset!)
                 val targetIdx = findLastHornTarget(word)
                 if (targetIdx >= 0) {
                     val ch = word[targetIdx]
@@ -184,20 +221,26 @@ class TelexEngine {
                     }
                 }
 
-                // Standalone w -> ư (e.g. "w" -> "ư", "tw" -> "tư")
-                if (word.all { !isVowel(it) } || lastLower == 'd' || lastLower == 't' || lastLower == 'n') {
+                // Standalone w -> ư after consonant onset (e.g., nw -> nư, tw -> tư, chư, như, trừ)
+                if (!hasEffectiveVowel(word) && last.lowercaseChar() in STANDALONE_W_CONSONANTS) {
                     return word + applyCase('ư', input.isUpperCase())
                 }
                 return word + input
             }
 
-            return word + input
+            // SMART TONE PLACEMENT: Whenever any letter is appended to a toned word
+            // (e.g., "hoà" + "n" -> "hoàn", "túo" + "i" -> "tuói"), slide tone to the right vowel!
+            return reapplyTone(word + input)
+        }
+
+        private fun isQuGlideU(word: String, idx: Int): Boolean {
+            return idx > 0 &&
+                decompose(word[idx]).first == 'u' &&
+                word[idx - 1].lowercaseChar() == 'q'
         }
 
         private fun shouldAllowRepeatModifier(word: String, idx: Int): Boolean {
-            // Allow modifier if the vowel is near the end (handles "tieng" + "e" -> "tiêng", "ban" + "a" -> "bân")
-            val trailingConsonants = word.substring(idx + 1)
-            return trailingConsonants.all { !isVowel(it) }
+            return word.substring(idx + 1).all { !isVowel(it) }
         }
 
         private fun findLastVowelOf(word: String, plainBase: Char, modBase: Char): Int {
@@ -210,6 +253,7 @@ class TelexEngine {
 
         private fun findLastUoCluster(word: String): Int {
             for (i in word.length - 2 downTo 0) {
+                if (isQuGlideU(word, i)) continue
                 val b1 = decompose(word[i]).first
                 val b2 = decompose(word[i + 1]).first
                 if ((b1 == 'u' || b1 == 'ư') && (b2 == 'o' || b2 == 'ơ')) {
@@ -221,6 +265,7 @@ class TelexEngine {
 
         private fun findLastHornTarget(word: String): Int {
             for (i in word.length - 1 downTo 0) {
+                if (isQuGlideU(word, i)) continue
                 val base = decompose(word[i]).first
                 if (base == 'a' || base == 'o' || base == 'u') return i
             }
@@ -228,6 +273,13 @@ class TelexEngine {
         }
 
         private fun hasVowel(word: String): Boolean = word.any { isVowel(it) }
+
+        private fun hasEffectiveVowel(word: String): Boolean {
+            for (i in word.indices) {
+                if (isVowel(word[i]) && !isQuGlideU(word, i)) return true
+            }
+            return false
+        }
 
         private fun isVowel(ch: Char): Boolean = CHAR_TO_BASE_AND_TONE.containsKey(ch.lowercaseChar())
 
@@ -277,7 +329,7 @@ class TelexEngine {
         private fun chooseToneVowelIndex(cleanWord: String, vowelIndices: List<Int>): Int {
             if (vowelIndices.size == 1) return vowelIndices[0]
 
-            // Handle "qu" and "gi" initial clusters where u/i acts as a glide
+            // Exclude "qu" and "gi" onset glides when followed by real vowels
             val effective = vowelIndices.filter { idx ->
                 val ch = cleanWord[idx].lowercaseChar()
                 if (ch == 'u' && idx > 0 && cleanWord[idx - 1].lowercaseChar() == 'q') return@filter false
@@ -298,12 +350,12 @@ class TelexEngine {
                 return modified.last()
             }
 
-            // Priority 2: 3-vowel cluster takes middle vowel
+            // Priority 2: 3-vowel cluster takes middle vowel (xoài, khoáy, ngoào)
             if (effective.size >= 3) {
                 return effective[1]
             }
 
-            // Priority 3: 2-vowel cluster
+            // Priority 3: 2-vowel cluster (standard modern placement for oa, oe, uy)
             val hasTrailingConsonant = effective.last() < cleanWord.length - 1
             val pair = "${cleanWord[effective[0]].lowercaseChar()}${cleanWord[effective[1]].lowercaseChar()}"
             return when {

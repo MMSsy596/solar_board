@@ -33,7 +33,7 @@ class JapaneseRomajiEngine {
 
     fun candidates(): List<String> {
         if (rawRomaji.isEmpty()) return emptyList()
-        val hira = toHiragana(rawRomaji.toString())
+        val hira = toHiraganaFinal(rawRomaji.toString())
         val kata = hiraganaToKatakana(hira)
         val out = linkedSetOf<String>()
         out.add(hira)
@@ -191,6 +191,15 @@ class JapaneseRomajiEngine {
                 i++
             }
             return out.toString()
+        }
+
+        /**
+         * Finalizes trailing single 'n' to 'ん' when committing or showing candidates
+         * (e.g., "shashin" -> "しゃしん", "nihon" -> "にほん").
+         */
+        fun toHiraganaFinal(input: String): String {
+            val hira = toHiragana(input)
+            return if (hira.endsWith("n")) hira.dropLast(1) + "ん" else hira
         }
 
         fun hiraganaToKatakana(text: String): String {

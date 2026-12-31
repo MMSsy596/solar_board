@@ -398,12 +398,7 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
     }
 
     override fun onRequestLatestScreenshot() {
-        val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Manifest.permission.READ_MEDIA_IMAGES
-        } else {
-            Manifest.permission.READ_EXTERNAL_STORAGE
-        }
-        if (ContextCompat.checkSelfPermission(this, perm) != PackageManager.PERMISSION_GRANTED) {
+        if (!clipboardStore.hasImageAccessPermission()) {
             showToast("Hãy cấp quyền Ảnh trong PawBoard Studio → Tiện ích để lấy ảnh chụp màn hình nhanh.")
             onOpenStudio("tools")
             return

@@ -80,7 +80,7 @@ class InputComposer(
                 top
             }
             InputMode.JA_ROMAJI -> {
-                val top = japanese.composingText
+                val top = japanese.candidates().firstOrNull() ?: japanese.composingText
                 japanese.reset()
                 top
             }

@@ -1481,7 +1481,11 @@ class PawKeyboardView @JvmOverloads constructor(
             id == "lang_toggle" -> updateLayout { it.copy(showLanguageKey = !it.showLanguageKey) }
             id == "cliptab:TEXT" -> { clipTab = ClipTab.TEXT; drawerScrollY = 0f }
             id == "cliptab:IMAGES" -> { clipTab = ClipTab.IMAGES; drawerScrollY = 0f }
-            id == "clip:screenshot" -> listener?.onRequestLatestScreenshot()
+            id == "clip:screenshot" -> {
+                clipTab = ClipTab.IMAGES
+                drawerScrollY = 0f
+                listener?.onRequestLatestScreenshot()
+            }
             id == "clip:clear_unpinned" -> listener?.onClearUnpinnedClips()
             id.startsWith("clip_paste:") -> {
                 val clipId = id.removePrefix("clip_paste:")

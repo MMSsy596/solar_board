@@ -217,43 +217,82 @@ class ClipboardStore(private val context: Context) {
         return saveImageClips(kept)
     }
 
+    fun hasImageAccessPermission(): Boolean {
+        val ctx = context.applicationContext
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ctx.checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+                ctx.checkSelfPermission(android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ctx.checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        } else {
+            ctx.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+    }
+
     /**
      * Reads the latest screenshot from MediaStore ONLY when explicitly requested by user
-     * after granting READ_MEDIA_IMAGES / READ_EXTERNAL_STORAGE.
+     * after granting READ_MEDIA_IMAGES / READ_MEDIA_VISUAL_USER_SELECTED.
+     * Scans the 20 newest images (ordered by DATE_MODIFIED DESC) without fragile SQL LIKE
+     * filters so localized Xiaomi/HyperOS/Android 14-15 folders always work cleanly.
      */
     fun fetchLatestScreenshot(): ImageClip? {
         return runCatching {
-            val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
-            } else {
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-            }
-            val projection = arrayOf(
-                MediaStore.Images.Media._ID,
-                MediaStore.Images.Media.DISPLAY_NAME,
-                MediaStore.Images.Media.RELATIVE_PATH,
-                MediaStore.Images.Media.DATE_ADDED
-            )
-            val selection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ? OR ${MediaStore.Images.Media.DISPLAY_NAME} LIKE ?"
-            } else {
-                "${MediaStore.Images.Media.DISPLAY_NAME} LIKE ?"
-            }
-            val args = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                arrayOf("%Screenshot%", "%Screenshot%")
-            } else {
-                arrayOf("%Screenshot%")
-            }
-            val sortOrder = "${MediaStore.Images.Media.DATE_ADDED} DESC"
-            context.contentResolver.query(collection, projection, selection, args, sortOrder)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID))
-                    val name = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)) ?: "Screenshot"
+            val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            val projection = buildList {
+                add(MediaStore.Images.Media._ID)
+                add(MediaStore.Images.Media.DISPLAY_NAME)
+                add(MediaStore.Images.Media.DATE_MODIFIED)
+                add(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    add(MediaStore.Images.Media.RELATIVE_PATH)
+                }
+            }.toTypedArray()
+
+            val sortOrder = "${MediaStore.Images.Media.DATE_MODIFIED} DESC"
+            var bestScreenshotUri: Uri? = null
+            var bestScreenshotName = "Screenshot"
+            var newestFallbackUri: Uri? = null
+            var newestFallbackName = "Ảnh mới"
+
+            context.contentResolver.query(collection, projection, null, null, sortOrder)?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+                val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+                val bucketCol = cursor.getColumnIndex(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
+                val pathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    cursor.getColumnIndex(MediaStore.Images.Media.RELATIVE_PATH)
+                } else -1
+
+                var scanned = 0
+                while (cursor.moveToNext() && scanned < 20) {
+                    scanned++
+                    val id = cursor.getLong(idCol)
+                    val name = cursor.getString(nameCol) ?: "Ảnh"
+                    val bucket = if (bucketCol >= 0) cursor.getString(bucketCol).orEmpty() else ""
+                    val relPath = if (pathCol >= 0) cursor.getString(pathCol).orEmpty() else ""
                     val uri = ContentUris.withAppendedId(collection, id)
-                    return saveImageFromUri(uri, label = name.take(18))
+
+                    if (newestFallbackUri == null) {
+                        newestFallbackUri = uri
+                        newestFallbackName = name.take(18)
+                    }
+                    val haystack = "$name $bucket $relPath".lowercase()
+                    val isScreenshot = haystack.contains("screenshot") ||
+                        haystack.contains("screen_shot") ||
+                        haystack.contains("chụp") ||
+                        haystack.contains("chup") ||
+                        haystack.contains("截屏") ||
+                        haystack.contains("screen")
+                    if (isScreenshot) {
+                        bestScreenshotUri = uri
+                        bestScreenshotName = name.take(18)
+                        break
+                    }
                 }
             }
-            null
+
+            val chosenUri = bestScreenshotUri ?: newestFallbackUri ?: return@runCatching null
+            val chosenName = if (bestScreenshotUri != null) bestScreenshotName else newestFallbackName
+            saveImageFromUri(chosenUri, label = chosenName)
         }.getOrNull()
     }
 

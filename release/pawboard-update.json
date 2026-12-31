@@ -1,8 +1,8 @@
 {
-  "versionCode": 5,
-  "versionName": "0.4.1",
+  "versionCode": 6,
+  "versionName": "0.4.2",
   "apkUrl": "https://drive.usercontent.google.com/download?id=1QMrEem5C72ElL4BZdgsxQkgrsN2SVHCn&export=download&confirm=t",
-  "sha256": "216bdf17eeac6c5764c75476f3a69b0463b7e9cc80e607064d15aef1327aa62c",
-  "sizeBytes": 6204985,
-  "changelog": "Sửa triệt để lỗi lặp lại từ cuối khi bấm nút Gửi của Messenger/Zalo/Telegram (reset composing khi ô nhập bị xóa hoặc không khớp)."
+  "sha256": "4fb070832c7ce1fcd91da7ce5a2147bf11ec111faa2bd4f89f8ee5665a3c0ff7",
+  "sizeBytes": 6357001,
+  "changelog": "Bỏ dấu tiếng Việt thông minh (tự trượt dấu hofan→hoàn, cufoiw→cười, qu/gi, dd tự do, w→ư, ww→w, uww→uw), sửa chốt 'n'→'ん' tiếng Nhật, sửa lấy ảnh chụp màn hình Android 14/15/HyperOS trong Clipboard, thêm 14 test case mới (37/37 pass)."
 }

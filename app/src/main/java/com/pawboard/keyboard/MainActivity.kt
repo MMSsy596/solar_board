@@ -696,7 +696,7 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
         } else {
             Manifest.permission.READ_EXTERNAL_STORAGE
         }
-        val hasPerm = ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED
+        val hasPerm = clipboardStore.hasImageAccessPermission()
         addInfoCard(
             if (hasPerm) "Đã cấp quyền Ảnh — nhấn nút 📸 Ảnh mới trong khay Clipboard để lấy nhanh ảnh chụp màn hình gần nhất."
             else "Cần cấp quyền Ảnh để lấy nhanh ảnh chụp màn hình mới nhất vào khay dán."
@@ -1009,7 +1009,7 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
         } else {
             Manifest.permission.READ_EXTERNAL_STORAGE
         }
-        if (ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED) {
+        if (clipboardStore.hasImageAccessPermission()) {
             val saved = clipboardStore.fetchLatestScreenshot()
             pushPreviewData()
             toast(if (saved != null) "Đã lấy ảnh chụp màn hình mới nhất!" else "Không thấy ảnh chụp màn hình.")
