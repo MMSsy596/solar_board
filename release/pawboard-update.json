@@ -1,8 +1,8 @@
 {
-  "versionCode": 7,
-  "versionName": "0.4.3",
+  "versionCode": 8,
+  "versionName": "0.4.4",
   "apkUrl": "https://drive.usercontent.google.com/download?id=1QMrEem5C72ElL4BZdgsxQkgrsN2SVHCn&export=download&confirm=t",
-  "sha256": "348bee99fbe6559178a9cfcef763f222f46e6b34978942d25583cb6a2b96d1c5",
-  "sizeBytes": 6580692,
-  "changelog": "Thêm trọn bộ 24 Sticker + 12 GIF động Tình iu & Hằng ngày (ÔM NÀO, HÔN NÈ, NHỚ EM, YÊU LẮM, NGẠI QUÁ, NGỦ NGON, CHÀO SÁNG, ĂN CƠM?, ĐI CHƠI?, NHỚ QUÁ, CỐ LÊN!, ĐƯỢC LUÔN) chạy offline siêu nhẹ!"
+  "sha256": "6facd07d9368b0ddbed3d7a94b29f894393afeaa19866644839ad2a4efc55daf",
+  "sizeBytes": 6789183,
+  "changelog": "Giữ phím dấu phẩy (,) mở nhanh Emoji/Sticker/GIF; vuốt Space / VI-EN / 🌐 điều khiển con trỏ mượt hơn; 36 Sticker minh họa không text-bar + 20 GIF động phát trực tiếp trong khay (lọc Tình iu / Hằng ngày); 6 kiểu dáng pet (Ngồi, Đứng, Nằm, Cuộn tròn, Ló đầu, Vươn vai); thêm 2 pet chibi NanBao & Kính Đen; sửa triệt để lấy ảnh chụp màn hình & ảnh đã copy trên Android 14–15 / HyperOS."
 }

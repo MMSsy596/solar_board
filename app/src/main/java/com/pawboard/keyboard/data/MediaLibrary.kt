@@ -22,12 +22,14 @@ data class MediaItem(
     val label: String,
     val fileName: String,
     val mimeType: String,
-    val isBuiltIn: Boolean
+    val isBuiltIn: Boolean,
+    val category: String = "custom"
 )
 
 /**
- * Manages Emoji categories, Kaomoji, 24 built-in Love & Everyday PawBoard Stickers,
- * 12 built-in animated GIF89a files (unpacked from assets/gifs/), and custom imported media.
+ * Manages Emoji categories, Kaomoji, 36 built-in expressive visual Love & Everyday Stickers
+ * (zero text-heavy banners), 20 built-in animated GIF89a files (unpacked from assets/gifs/),
+ * and custom imported media.
  */
 class MediaLibrary(private val context: Context) {
     private val prefs: SharedPreferences =
@@ -61,23 +63,23 @@ class MediaLibrary(private val context: Context) {
         prefs.edit().putString(KEY_RECENT_EMOJI, json).apply()
     }
 
-    // --- Built-in (24 Love & Everyday) + Custom Stickers ---
+    // --- Built-in (36 Love & Everyday visual stickers) + Custom Stickers ---
     fun listStickers(): List<MediaItem> {
         ensureBuiltInStickers()
         val builtIn = BUILT_IN_STICKERS.map { seed ->
-            MediaItem(seed.id, seed.caption, "builtin_v2_${seed.id}.png", "image/png", isBuiltIn = true)
+            MediaItem(seed.id, seed.label, "builtin_v3_${seed.id}.png", "image/png", isBuiltIn = true, category = seed.category)
         }
         val custom = loadCustomList(KEY_CUSTOM_STICKERS, "image/png")
         return custom + builtIn
     }
 
-    // --- Built-in (12 animated Love & Everyday GIFs) + Custom GIFs ---
+    // --- Built-in (20 animated Love & Everyday GIFs) + Custom GIFs ---
     fun listGifs(): List<MediaItem> {
         ensureBuiltInGifs()
         val custom = loadCustomList(KEY_CUSTOM_GIFS, "image/gif")
-        val builtIn = BUILT_IN_GIFS.mapNotNull { (fileName, label) ->
+        val builtIn = BUILT_IN_GIFS.mapNotNull { (fileName, label, category) ->
             val f = File(gifDir(), fileName)
-            if (f.exists()) MediaItem("gif_$fileName", label, fileName, "image/gif", isBuiltIn = true) else null
+            if (f.exists()) MediaItem("gif_$fileName", label, fileName, "image/gif", isBuiltIn = true, category = category) else null
         }
         return custom + builtIn
     }
@@ -85,7 +87,14 @@ class MediaLibrary(private val context: Context) {
     private fun ensureBuiltInGifs() {
         val dir = gifDir()
         val assets = context.applicationContext.assets
-        for ((fileName, _) in BUILT_IN_GIFS) {
+        val validNames = BUILT_IN_GIFS.map { it.first }.toSet()
+        // Remove obsolete built-in GIF files while keeping custom imported gif_<uuid>.gif files
+        dir.listFiles()?.forEach { f ->
+            if ((f.name.startsWith("love_") || f.name.startsWith("daily_")) && f.name !in validNames) {
+                f.delete()
+            }
+        }
+        for ((fileName, _, _) in BUILT_IN_GIFS) {
             val target = File(dir, fileName)
             if (target.exists() && target.length() > 100) continue
             runCatching {
@@ -116,7 +125,7 @@ class MediaLibrary(private val context: Context) {
             FileOutputStream(target).use { decoded.compress(Bitmap.CompressFormat.PNG, 95, it) }
             decoded.recycle()
 
-            val item = MediaItem(UUID.randomUUID().toString(), label, fileName, "image/png", isBuiltIn = false)
+            val item = MediaItem(UUID.randomUUID().toString(), label, fileName, "image/png", isBuiltIn = false, category = "custom")
             val next = (listOf(item) + loadCustomList(KEY_CUSTOM_STICKERS, "image/png")).take(MAX_CUSTOM_ITEMS)
             saveCustomList(KEY_CUSTOM_STICKERS, next)
             item
@@ -135,7 +144,7 @@ class MediaLibrary(private val context: Context) {
             val target = File(gifDir(), fileName)
             FileOutputStream(target).use { it.write(bytes) }
 
-            val item = MediaItem(UUID.randomUUID().toString(), label, fileName, "image/gif", isBuiltIn = false)
+            val item = MediaItem(UUID.randomUUID().toString(), label, fileName, "image/gif", isBuiltIn = false, category = "custom")
             val next = (listOf(item) + loadCustomList(KEY_CUSTOM_GIFS, "image/gif")).take(MAX_CUSTOM_ITEMS)
             saveCustomList(KEY_CUSTOM_GIFS, next)
             item
@@ -161,7 +170,7 @@ class MediaLibrary(private val context: Context) {
                 val label = (obj.map["label"] as? Value.Str)?.value ?: "Sticker"
                 val fn = (obj.map["fileName"] as? Value.Str)?.value ?: return@mapNotNull null
                 val mime = (obj.map["mime"] as? Value.Str)?.value ?: defaultMime
-                if (File(dir, fn).exists()) MediaItem(id, label, fn, mime, false) else null
+                if (File(dir, fn).exists()) MediaItem(id, label, fn, mime, false, "custom") else null
             }
         }.getOrElse { emptyList() }
     }
@@ -180,12 +189,12 @@ class MediaLibrary(private val context: Context) {
 
     private fun ensureBuiltInStickers() {
         val dir = stickerDir()
-        // Remove legacy v1 stickers once so tray doesn't duplicate
+        // Remove legacy v1/v2 stickers so tray stays clean
         dir.listFiles()?.forEach { f ->
-            if (f.name.startsWith("builtin_") && !f.name.startsWith("builtin_v2_")) f.delete()
+            if (f.name.startsWith("builtin_") && !f.name.startsWith("builtin_v3_")) f.delete()
         }
         for (seed in BUILT_IN_STICKERS) {
-            val f = File(dir, "builtin_v2_${seed.id}.png")
+            val f = File(dir, "builtin_v3_${seed.id}.png")
             if (f.exists() && f.length() > 100) continue
             runCatching {
                 val bmp = renderStickerBitmap(seed)
@@ -201,41 +210,479 @@ class MediaLibrary(private val context: Context) {
         val c = Canvas(bmp)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         val bgColor = Color.parseColor(seed.bg)
-        val catColor = Color.parseColor(seed.cat)
+        val bodyColor = Color.parseColor(seed.body)
         val innerColor = Color.parseColor(seed.inner)
 
-        // Soft rounded sticker badge
+        // Soft rounded die-cut sticker badge filling almost the full 256x256 canvas
         p.color = bgColor
-        c.drawRoundRect(RectF(12f, 12f, 244f, 244f), 54f, 54f, p)
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 7f
-        p.color = Color.WHITE
-        c.drawRoundRect(RectF(16f, 16f, 240f, 240f), 50f, 50f, p)
+        c.drawRoundRect(RectF(8f, 8f, 248f, 248f), 54f, 54f, p)
+        // Subtle decorative sparkle dots in background
+        p.color = Color.argb(115, 255, 255, 255)
+        c.drawCircle(44f, 44f, 10f, p)
+        c.drawCircle(216f, 206f, 12f, p)
+        c.drawCircle(210f, 50f, 7f, p)
+        c.drawCircle(48f, 208f, 6f, p)
 
+        // Thick crisp white sticker border
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 8f
+        p.color = Color.WHITE
+        c.drawRoundRect(RectF(12f, 12f, 244f, 244f), 50f, 50f, p)
         p.style = Paint.Style.FILL
-        if (seed.species == "couple") {
-            drawMiniPet(c, p, 92f, 122f, 0.72f, "cat", Color.parseColor("#1C1C22"), Color.parseColor("#FFA4BE"), seed.mood)
-            drawMiniPet(c, p, 164f, 122f, 0.72f, "cat", Color.WHITE, Color.parseColor("#FFA4BE"), seed.mood)
-            drawStickerHeart(c, p, 128f, 64f, 18f, Color.parseColor("#F25C78"))
-        } else {
-            drawMiniPet(c, p, 128f, 120f, 1.0f, seed.species, catColor, innerColor, seed.mood)
-            if (seed.accentEmoji.isNotEmpty()) {
-                p.textSize = 36f
-                p.textAlign = Paint.Align.CENTER
-                c.drawText(seed.accentEmoji, 198f, 68f, p)
+
+        when (seed.pose) {
+            "hug" -> {
+                drawMiniPet(c, p, 86f, 146f, 0.88f, "cat", Color.parseColor("#22232B"), Color.parseColor("#FFA4BE"), "shy")
+                drawMiniPet(c, p, 170f, 146f, 0.88f, "cat", Color.WHITE, Color.parseColor("#FFA4BE"), "shy")
+                // Hugging arms wrapped across center
+                p.color = Color.parseColor("#22232B")
+                c.drawRoundRect(RectF(108f, 158f, 146f, 180f), 11f, 11f, p)
+                p.color = Color.WHITE
+                c.drawRoundRect(RectF(110f, 170f, 148f, 192f), 11f, 11f, p)
+                drawStickerHeart(c, p, 128f, 64f, 24f, Color.parseColor("#F25C78"))
+                drawStickerHeart(c, p, 64f, 66f, 11f, Color.parseColor("#FF8FAB"))
+                drawStickerHeart(c, p, 194f, 68f, 12f, Color.parseColor("#FF8FAB"))
+            }
+            "kiss_cheek" -> {
+                drawMiniPet(c, p, 166f, 146f, 0.88f, "cat", Color.WHITE, Color.parseColor("#FFA4BE"), "shy")
+                drawMiniPet(c, p, 86f, 144f, 0.88f, "cat", Color.parseColor("#22232B"), Color.parseColor("#FFA4BE"), "kiss")
+                drawStickerHeart(c, p, 128f, 118f, 16f, Color.parseColor("#F25C78"))
+                drawStickerHeart(c, p, 128f, 62f, 22f, Color.parseColor("#FF6B8A"))
+                drawStickerHeart(c, p, 190f, 70f, 11f, Color.parseColor("#FF9EB8"))
+            }
+            "kiss" -> {
+                drawMiniPet(c, p, 108f, 142f, 1.12f, seed.species, bodyColor, innerColor, "kiss")
+                drawStickerHeart(c, p, 186f, 124f, 15f, Color.parseColor("#F25C78"))
+                drawStickerHeart(c, p, 212f, 84f, 22f, Color.parseColor("#FF5C82"))
+                drawStickerHeart(c, p, 172f, 60f, 12f, Color.parseColor("#FF9EB8"))
+            }
+            "heart_hold" -> {
+                drawMiniPet(c, p, 128f, 126f, 1.08f, seed.species, bodyColor, innerColor, "open")
+                drawStickerHeart(c, p, 128f, 190f, 34f, Color.parseColor("#F25C78"))
+                drawMiniPaws(c, p, 128f, 190f, 44f, bodyColor, innerColor)
+                drawStar(c, p, 52f, 62f, 11f, Color.parseColor("#FFD166"))
+                drawStar(c, p, 206f, 68f, 9f, Color.parseColor("#FF8FAB"))
+            }
+            "heart_eyes" -> {
+                drawMiniPet(c, p, 128f, 140f, 1.16f, seed.species, bodyColor, innerColor, "love")
+                drawStickerHeart(c, p, 54f, 58f, 16f, Color.parseColor("#F25C78"))
+                drawStickerHeart(c, p, 204f, 56f, 19f, Color.parseColor("#FF6B8A"))
+                drawStickerHeart(c, p, 128f, 40f, 12f, Color.parseColor("#FF9EB8"))
+            }
+            "blush_shy" -> {
+                drawMiniPet(c, p, 128f, 140f, 1.15f, seed.species, bodyColor, innerColor, "shy")
+                drawMiniPaws(c, p, 128f, 168f, 40f, bodyColor, innerColor)
+                drawStickerHeart(c, p, 198f, 62f, 18f, Color.parseColor("#FF7A9C"))
+                drawStickerHeart(c, p, 58f, 70f, 11f, Color.parseColor("#FFA4BE"))
+            }
+            "bouquet" -> {
+                drawMiniPet(c, p, 128f, 122f, 1.0f, seed.species, bodyColor, innerColor, "happy_closed")
+                // Pastel wrapping cone
+                val wrap = Path().apply { moveTo(96f, 184f); lineTo(160f, 184f); lineTo(128f, 232f); close() }
+                p.color = Color.parseColor("#FFE2EA")
+                c.drawPath(wrap, p)
+                p.color = Color.parseColor("#F25C78")
+                c.drawRoundRect(RectF(112f, 198f, 144f, 210f), 6f, 6f, p)
+                // Leaves & 3 roses
+                p.color = Color.parseColor("#6BCB77")
+                c.drawOval(RectF(88f, 162f, 118f, 186f), p)
+                c.drawOval(RectF(138f, 162f, 168f, 186f), p)
+                c.drawCircle(104f, 174f, 15f, p.apply { color = Color.parseColor("#FF5C82") })
+                c.drawCircle(152f, 174f, 15f, p.apply { color = Color.parseColor("#FF85A6") })
+                c.drawCircle(128f, 164f, 17f, p.apply { color = Color.parseColor("#F25C78") })
+                drawStar(c, p, 54f, 64f, 10f, Color.parseColor("#FFD166"))
+            }
+            "love_letter" -> {
+                drawMiniPet(c, p, 128f, 116f, 1.0f, seed.species, bodyColor, innerColor, "happy_closed")
+                val env = RectF(66f, 154f, 190f, 226f)
+                p.color = Color.WHITE
+                c.drawRoundRect(env, 12f, 12f, p)
+                p.style = Paint.Style.STROKE; p.strokeWidth = 4f; p.color = Color.parseColor("#E8BAC8")
+                c.drawRoundRect(env, 12f, 12f, p)
+                val flap = Path().apply { moveTo(68f, 158f); lineTo(128f, 196f); lineTo(188f, 158f) }
+                c.drawPath(flap, p)
+                p.style = Paint.Style.FILL
+                drawStickerHeart(c, p, 128f, 190f, 16f, Color.parseColor("#F25C78"))
+            }
+            "gift" -> {
+                drawMiniPet(c, p, 128f, 112f, 0.96f, seed.species, bodyColor, innerColor, "open")
+                p.color = Color.parseColor("#FFCAD4")
+                c.drawRoundRect(RectF(72f, 156f, 184f, 230f), 14f, 14f, p)
+                p.color = Color.parseColor("#F25C78")
+                c.drawRect(118f, 156f, 138f, 230f, p)
+                c.drawRect(72f, 184f, 184f, 200f, p)
+                c.drawOval(RectF(96f, 138f, 128f, 160f), p)
+                c.drawOval(RectF(128f, 138f, 160f, 160f), p)
+                drawStar(c, p, 204f, 64f, 11f, Color.parseColor("#FFD166"))
+            }
+            "blanket" -> {
+                drawMiniPet(c, p, 92f, 122f, 0.78f, "cat", Color.parseColor("#22232B"), Color.parseColor("#FFA4BE"), "sleep")
+                drawMiniPet(c, p, 164f, 122f, 0.78f, "bunny", Color.WHITE, Color.parseColor("#FFB2C9"), "sleep")
+                p.color = Color.parseColor("#FF9EB8")
+                c.drawRoundRect(RectF(34f, 142f, 222f, 230f), 32f, 32f, p)
+                p.color = Color.parseColor("#FFC4D6")
+                c.drawRoundRect(RectF(34f, 142f, 222f, 172f), 20f, 20f, p)
+                drawStickerHeart(c, p, 128f, 62f, 20f, Color.parseColor("#F25C78"))
+            }
+            "head_pat" -> {
+                drawMiniPet(c, p, 128f, 154f, 1.1f, seed.species, bodyColor, innerColor, "happy_closed")
+                // Warm patting paw above head
+                p.color = Color.parseColor("#FFE0C7")
+                c.drawOval(RectF(88f, 52f, 168f, 92f), p)
+                c.drawRoundRect(RectF(110f, 24f, 146f, 66f), 16f, 16f, p)
+                drawStickerHeart(c, p, 198f, 82f, 14f, Color.parseColor("#F25C78"))
+                drawStickerHeart(c, p, 58f, 92f, 11f, Color.parseColor("#FF8FAB"))
+            }
+            "wink_love" -> {
+                drawMiniPet(c, p, 128f, 142f, 1.15f, seed.species, bodyColor, innerColor, "wink")
+                drawStickerHeart(c, p, 198f, 88f, 20f, Color.parseColor("#F25C78"))
+                drawStar(c, p, 56f, 68f, 12f, Color.parseColor("#FFD166"))
+            }
+            "pout_hmph" -> {
+                drawMiniPet(c, p, 128f, 148f, 1.12f, seed.species, bodyColor, innerColor, "pout")
+                drawAngerMark(c, p, 192f, 64f, 18f)
+                // Steam puffs
+                p.color = Color.WHITE
+                c.drawCircle(52f, 116f, 12f, p); c.drawCircle(66f, 108f, 9f, p)
+            }
+            "jealous" -> {
+                drawMiniPet(c, p, 128f, 146f, 1.12f, seed.species, bodyColor, innerColor, "pout")
+                p.color = Color.parseColor("#88A3D98C")
+                c.drawCircle(60f, 66f, 14f, p)
+                c.drawCircle(198f, 66f, 14f, p)
+                drawAngerMark(c, p, 128f, 54f, 16f)
+            }
+            "sorry_bow" -> {
+                drawMiniPet(c, p, 128f, 144f, 1.08f, seed.species, bodyColor, innerColor, "sad")
+                // Palms together
+                p.color = bodyColor
+                c.drawOval(RectF(108f, 174f, 130f, 218f), p)
+                c.drawOval(RectF(126f, 174f, 148f, 218f), p)
+                drawTearDrop(c, p, 200f, 64f, 14f, Color.parseColor("#65B7F3"))
+            }
+            "wait_heart" -> {
+                drawMiniPet(c, p, 128f, 146f, 1.08f, seed.species, bodyColor, innerColor, "open")
+                drawMiniPaws(c, p, 128f, 196f, 38f, bodyColor, innerColor)
+                drawStickerHeart(c, p, 128f, 56f, 18f, Color.parseColor("#F25C78"))
+                // Tiny glowing dots
+                p.color = Color.parseColor("#F25C78")
+                c.drawCircle(86f, 62f, 6f, p)
+                c.drawCircle(170f, 62f, 6f, p)
+            }
+            "honma" -> {
+                drawMiniPet(c, p, 128f, 144f, 1.14f, seed.species, bodyColor, innerColor, "shy")
+                drawStickerHeart(c, p, 184f, 130f, 18f, Color.parseColor("#F25C78"))
+                drawStickerHeart(c, p, 196f, 68f, 14f, Color.parseColor("#FF85A6"))
+                drawStickerHeart(c, p, 58f, 66f, 13f, Color.parseColor("#FF85A6"))
+            }
+            "choem" -> {
+                drawMiniPet(c, p, 128f, 150f, 1.06f, seed.species, bodyColor, innerColor, "open")
+                // Thought bubble containing a heart
+                p.color = Color.WHITE
+                c.drawOval(RectF(150f, 28f, 232f, 88f), p)
+                c.drawCircle(156f, 92f, 8f, p)
+                drawStickerHeart(c, p, 191f, 58f, 17f, Color.parseColor("#F25C78"))
+            }
+            // --- Everyday & Moods (18) ---
+            "sleep_moon" -> {
+                // Dark cozy sky circle inside
+                p.color = Color.parseColor("#2E3454")
+                c.drawRoundRect(RectF(16f, 16f, 240f, 240f), 46f, 46f, p)
+                // Crescent moon
+                p.color = Color.parseColor("#FFE58F")
+                c.drawCircle(66f, 66f, 30f, p)
+                p.color = Color.parseColor("#2E3454")
+                c.drawCircle(80f, 56f, 26f, p)
+                drawStar(c, p, 200f, 58f, 12f, Color.parseColor("#FFE58F"))
+                drawMiniPet(c, p, 128f, 158f, 1.06f, seed.species, bodyColor, innerColor, "sleep")
+                p.color = Color.parseColor("#DCE2FF")
+                p.typeface = Typeface.DEFAULT_BOLD; p.textAlign = Paint.Align.CENTER; p.textSize = 30f
+                c.drawText("Zzz", 184f, 108f, p)
+            }
+            "morning_sun" -> {
+                p.color = Color.parseColor("#FFD166")
+                c.drawCircle(196f, 58f, 28f, p)
+                p.strokeWidth = 6f; p.color = Color.parseColor("#FFC233"); p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND
+                for (a in 0 until 8) {
+                    val ang = Math.toRadians(a * 45.0)
+                    c.drawLine(
+                        (196 + Math.cos(ang) * 35).toFloat(), (58 + Math.sin(ang) * 35).toFloat(),
+                        (196 + Math.cos(ang) * 44).toFloat(), (58 + Math.sin(ang) * 44).toFloat(), p
+                    )
+                }
+                p.style = Paint.Style.FILL
+                drawMiniPet(c, p, 114f, 156f, 1.08f, seed.species, bodyColor, innerColor, "happy_closed")
+                drawStar(c, p, 52f, 70f, 11f, Color.parseColor("#FFD166"))
+            }
+            "ramen" -> {
+                drawMiniPet(c, p, 128f, 116f, 1.0f, seed.species, bodyColor, innerColor, "open")
+                // Steaming bowl
+                p.color = Color.parseColor("#FFF4D4")
+                c.drawArc(RectF(66f, 154f, 190f, 232f), 0f, -180f, true, p)
+                p.color = Color.parseColor("#F47C48")
+                c.drawArc(RectF(62f, 158f, 194f, 234f), 0f, 180f, true, p)
+                p.color = Color.WHITE
+                c.drawRect(78f, 180f, 178f, 190f, p)
+                // Chopsticks
+                p.strokeWidth = 5f; p.color = Color.parseColor("#6E473B"); p.style = Paint.Style.STROKE
+                c.drawLine(148f, 166f, 212f, 126f, p)
+                c.drawLine(158f, 172f, 216f, 140f, p)
+                p.style = Paint.Style.FILL
+            }
+            "boba" -> {
+                drawMiniPet(c, p, 120f, 126f, 1.02f, seed.species, bodyColor, innerColor, "happy_closed")
+                // Pearl milk tea cup
+                p.color = Color.parseColor("#F5DEC4")
+                c.drawRoundRect(RectF(158f, 142f, 214f, 224f), 14f, 14f, p)
+                p.color = Color.parseColor("#D8A878")
+                c.drawRoundRect(RectF(162f, 162f, 210f, 220f), 10f, 10f, p)
+                p.color = Color.parseColor("#4A2C20")
+                for (bx in listOf(172f, 186f, 200f, 179f, 194f)) {
+                    c.drawCircle(bx, if (bx in listOf(179f, 194f)) 200f else 212f, 5.5f, p)
+                }
+                p.color = Color.parseColor("#F25C78")
+                c.drawRoundRect(RectF(154f, 134f, 218f, 146f), 6f, 6f, p)
+                p.strokeWidth = 8f; p.color = Color.parseColor("#F25C78"); p.style = Paint.Style.STROKE
+                c.drawLine(186f, 134f, 196f, 96f, p)
+                p.style = Paint.Style.FILL
+            }
+            "coffee" -> {
+                drawMiniPet(c, p, 118f, 130f, 1.02f, seed.species, bodyColor, innerColor, "sleep")
+                p.color = Color.WHITE
+                c.drawRoundRect(RectF(156f, 158f, 212f, 218f), 14f, 14f, p)
+                p.style = Paint.Style.STROKE; p.strokeWidth = 7f; p.color = Color.WHITE
+                c.drawArc(RectF(198f, 168f, 228f, 204f), -90f, 180f, false, p)
+                p.strokeWidth = 4f; p.color = Color.parseColor("#C7B09E")
+                c.drawLine(174f, 148f, 178f, 126f, p)
+                c.drawLine(194f, 148f, 198f, 124f, p)
+                p.style = Paint.Style.FILL
+                drawStickerHeart(c, p, 184f, 186f, 10f, Color.parseColor("#D97A4A"))
+            }
+            "hungry" -> {
+                drawMiniPet(c, p, 128f, 118f, 1.0f, seed.species, bodyColor, innerColor, "open")
+                // Plate
+                p.color = Color.WHITE
+                c.drawOval(RectF(62f, 178f, 194f, 226f), p)
+                p.style = Paint.Style.STROKE; p.strokeWidth = 4f; p.color = Color.parseColor("#DADCE0")
+                c.drawOval(RectF(80f, 186f, 176f, 218f), p)
+                p.style = Paint.Style.FILL
+                // Drool
+                drawTearDrop(c, p, 156f, 150f, 11f, Color.parseColor("#7FC8FF"))
+                // Fork & Spoon silhouettes
+                p.color = Color.parseColor("#9BA3B0")
+                c.drawRoundRect(RectF(40f, 172f, 52f, 224f), 6f, 6f, p)
+                c.drawRoundRect(RectF(204f, 172f, 216f, 224f), 6f, 6f, p)
+                c.drawOval(RectF(198f, 152f, 222f, 182f), p)
+            }
+            "happy_spark" -> {
+                drawMiniPet(c, p, 128f, 146f, 1.14f, seed.species, bodyColor, innerColor, "happy_closed")
+                drawStar(c, p, 52f, 58f, 18f, Color.parseColor("#FFD166"))
+                drawStar(c, p, 204f, 64f, 15f, Color.parseColor("#FF9EB8"))
+                drawStar(c, p, 56f, 200f, 11f, Color.parseColor("#7ED957"))
+                drawStar(c, p, 202f, 200f, 13f, Color.parseColor("#FFD166"))
+            }
+            "laugh" -> {
+                drawMiniPet(c, p, 128f, 142f, 1.15f, seed.species, bodyColor, innerColor, "happy_closed")
+                // Big open laugh mouth
+                p.color = Color.parseColor("#FF758F")
+                c.drawArc(RectF(104f, 148f, 152f, 188f), 0f, 180f, true, p)
+                drawTearDrop(c, p, 58f, 128f, 13f, Color.parseColor("#5BB9FF"))
+                drawTearDrop(c, p, 198f, 128f, 13f, Color.parseColor("#5BB9FF"))
+            }
+            "cheer" -> {
+                drawMiniPet(c, p, 128f, 144f, 1.04f, seed.species, bodyColor, innerColor, "open")
+                // Pom-poms
+                p.color = Color.parseColor("#FFD166")
+                c.drawCircle(52f, 116f, 22f, p)
+                p.color = Color.parseColor("#FF85A6")
+                c.drawCircle(204f, 116f, 22f, p)
+                drawStar(c, p, 84f, 48f, 12f, Color.parseColor("#FF85A6"))
+                drawStar(c, p, 174f, 48f, 12f, Color.parseColor("#FFD166"))
+            }
+            "ok_cool" -> {
+                drawMiniPet(c, p, 128f, 146f, 1.14f, seed.species, bodyColor, innerColor, "open")
+                // Cool sunglasses
+                p.color = Color.parseColor("#111318")
+                c.drawRoundRect(RectF(72f, 116f, 122f, 148f), 10f, 10f, p)
+                c.drawRoundRect(RectF(134f, 116f, 184f, 148f), 10f, 10f, p)
+                c.drawRect(118f, 124f, 138f, 134f, p)
+                p.color = Color.WHITE
+                c.drawLine(82f, 124f, 94f, 138f, p.apply { strokeWidth = 5f })
+                c.drawLine(144f, 124f, 156f, 138f, p)
+                // OK badge dot top-right
+                p.color = Color.parseColor("#3582CE")
+                c.drawCircle(204f, 54f, 24f, p)
+                p.color = Color.WHITE; p.textSize = 22f; p.typeface = Typeface.DEFAULT_BOLD; p.textAlign = Paint.Align.CENTER
+                c.drawText("OK", 204f, 62f, p)
+            }
+            "cry" -> {
+                drawMiniPet(c, p, 128f, 140f, 1.12f, seed.species, bodyColor, innerColor, "sad")
+                // Tear waterfalls
+                p.color = Color.parseColor("#60B8FF")
+                c.drawRoundRect(RectF(86f, 142f, 106f, 224f), 10f, 10f, p)
+                c.drawRoundRect(RectF(150f, 142f, 170f, 224f), 10f, 10f, p)
+                drawTearDrop(c, p, 64f, 180f, 11f, Color.parseColor("#9ED8FF"))
+                drawTearDrop(c, p, 194f, 180f, 11f, Color.parseColor("#9ED8FF"))
+            }
+            "sad_rain" -> {
+                // Blue rain cloud above
+                p.color = Color.parseColor("#A8C5E8")
+                c.drawCircle(96f, 58f, 24f, p)
+                c.drawCircle(128f, 48f, 30f, p)
+                c.drawCircle(160f, 58f, 24f, p)
+                p.strokeWidth = 5f; p.color = Color.parseColor("#6BA8EA"); p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND
+                for (rx in listOf(88f, 112f, 138f, 164f)) {
+                    c.drawLine(rx, 84f, rx - 8f, 104f, p)
+                }
+                p.style = Paint.Style.FILL
+                drawMiniPet(c, p, 128f, 166f, 1.0f, seed.species, bodyColor, innerColor, "sad")
+            }
+            "tired" -> {
+                // Melting flat pet
+                drawMiniPet(c, p, 128f, 176f, 1.05f, seed.species, bodyColor, innerColor, "sleep")
+                p.color = Color.parseColor("#DFE6ED")
+                c.drawOval(RectF(170f, 80f, 212f, 110f), p)
+                c.drawCircle(162f, 114f, 10f, p)
+                p.style = Paint.Style.STROKE; p.strokeWidth = 5f; p.color = Color.parseColor("#8A94A6")
+                c.drawArc(RectF(42f, 58f, 82f, 98f), 0f, 300f, false, p)
+                c.drawArc(RectF(52f, 68f, 72f, 88f), 90f, 240f, false, p)
+                p.style = Paint.Style.FILL
+            }
+            "shock" -> {
+                drawMiniPet(c, p, 128f, 150f, 1.1f, seed.species, bodyColor, innerColor, "open")
+                p.color = Color.parseColor("#FF5C5C")
+                c.drawRoundRect(RectF(186f, 36f, 204f, 84f), 9f, 9f, p)
+                c.drawCircle(195f, 100f, 9f, p)
+                c.drawRoundRect(RectF(54f, 44f, 70f, 84f), 8f, 8f, p)
+                c.drawCircle(62f, 98f, 8f, p)
+            }
+            "run" -> {
+                // Speed lines
+                p.strokeWidth = 7f; p.color = Color.parseColor("#7FC8B8"); p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND
+                c.drawLine(28f, 108f, 74f, 108f, p)
+                c.drawLine(20f, 142f, 66f, 142f, p)
+                c.drawLine(34f, 176f, 78f, 176f, p)
+                p.style = Paint.Style.FILL
+                drawMiniPet(c, p, 146f, 144f, 1.06f, seed.species, bodyColor, innerColor, "open")
+                p.color = Color.WHITE
+                c.drawCircle(68f, 198f, 14f, p); c.drawCircle(86f, 206f, 10f, p)
+                drawStickerHeart(c, p, 206f, 62f, 15f, Color.parseColor("#F25C78"))
+            }
+            "music" -> {
+                drawMiniPet(c, p, 128f, 150f, 1.06f, seed.species, bodyColor, innerColor, "happy_closed")
+                // Pastel headphones
+                p.style = Paint.Style.STROKE; p.strokeWidth = 10f; p.color = Color.parseColor("#FF7A9C")
+                c.drawArc(RectF(56f, 82f, 200f, 204f), 190f, 160f, false, p)
+                p.style = Paint.Style.FILL
+                c.drawRoundRect(RectF(42f, 134f, 72f, 184f), 14f, 14f, p)
+                c.drawRoundRect(RectF(184f, 134f, 214f, 184f), 14f, 14f, p)
+                p.color = Color.parseColor("#8B5CF6"); p.textSize = 44f; p.textAlign = Paint.Align.CENTER
+                c.drawText("♪", 204f, 70f, p)
+                c.drawText("♫", 58f, 72f, p)
+            }
+            "umbrella" -> {
+                drawMiniPet(c, p, 92f, 176f, 0.78f, "cat", Color.parseColor("#22232B"), Color.parseColor("#FFA4BE"), "happy_closed")
+                drawMiniPet(c, p, 164f, 176f, 0.78f, "bunny", Color.WHITE, Color.parseColor("#FFB2C9"), "happy_closed")
+                p.strokeWidth = 6f; p.color = Color.parseColor("#9C705A"); p.style = Paint.Style.STROKE
+                c.drawLine(128f, 92f, 128f, 212f, p)
+                p.style = Paint.Style.FILL
+                p.color = Color.parseColor("#FF85A6")
+                c.drawArc(RectF(42f, 44f, 214f, 170f), 180f, 180f, true, p)
+                p.color = Color.parseColor("#6BA8EA")
+                for (rx in listOf(42f, 214f, 64f, 198f)) {
+                    c.drawCircle(rx, if (rx in listOf(42f, 214f)) 118f else 48f, 5f, p)
+                }
+            }
+            "wave_bye" -> {
+                drawMiniPet(c, p, 118f, 148f, 1.08f, seed.species, bodyColor, innerColor, "happy_closed")
+                // Waving paw raised right
+                p.color = bodyColor
+                c.drawOval(RectF(176f, 96f, 216f, 152f), p)
+                p.color = innerColor
+                c.drawCircle(196f, 118f, 9f, p)
+                p.style = Paint.Style.STROKE; p.strokeWidth = 5f; p.color = Color.parseColor("#3582CE")
+                c.drawArc(RectF(166f, 70f, 224f, 130f), -80f, 60f, false, p)
+                p.style = Paint.Style.FILL
+            }
+            "phone" -> {
+                drawMiniPet(c, p, 122f, 126f, 1.02f, seed.species, bodyColor, innerColor, "happy_closed")
+                p.color = Color.parseColor("#2B3040")
+                c.drawRoundRect(RectF(96f, 168f, 160f, 228f), 12f, 12f, p)
+                p.color = Color.parseColor("#AEE2FF")
+                c.drawRoundRect(RectF(104f, 176f, 152f, 216f), 6f, 6f, p)
+                drawStickerHeart(c, p, 128f, 196f, 11f, Color.parseColor("#F25C78"))
+                drawStickerHeart(c, p, 200f, 64f, 16f, Color.parseColor("#F25C78"))
+            }
+            "star_crown" -> {
+                drawMiniPet(c, p, 128f, 154f, 1.08f, seed.species, bodyColor, innerColor, "happy_closed")
+                val crown = Path().apply {
+                    moveTo(86f, 92f); lineTo(90f, 44f); lineTo(114f, 72f); lineTo(128f, 36f)
+                    lineTo(142f, 72f); lineTo(166f, 44f); lineTo(170f, 92f); close()
+                }
+                p.color = Color.parseColor("#FFD166")
+                c.drawPath(crown, p)
+                p.color = Color.parseColor("#F25C78")
+                c.drawCircle(128f, 78f, 7f, p)
+                drawStar(c, p, 52f, 66f, 13f, Color.parseColor("#FFD166"))
+                drawStar(c, p, 206f, 74f, 11f, Color.parseColor("#FFD166"))
+            }
+            else -> {
+                drawMiniPet(c, p, 128f, 140f, 1.15f, seed.species, bodyColor, innerColor, "open")
             }
         }
-
-        // Caption pill
-        p.color = Color.WHITE
-        c.drawRoundRect(RectF(30f, 178f, 226f, 226f), 24f, 24f, p)
-        p.color = Color.parseColor(seed.labelColor)
-        p.textSize = if (seed.caption.length > 6) 24f else 28f
-        p.typeface = Typeface.DEFAULT_BOLD
-        p.textAlign = Paint.Align.CENTER
-        val base = 202f - (p.descent() + p.ascent()) * 0.5f
-        c.drawText(seed.caption, 128f, base, p)
         return bmp
+    }
+
+    private fun drawMiniPaws(c: Canvas, p: Paint, cx: Float, cy: Float, spread: Float, body: Int, inner: Int) {
+        val isLight = Color.red(body) * 0.299 + Color.green(body) * 0.587 + Color.blue(body) * 0.114 > 210
+        val outP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = 3f; color = Color.parseColor("#CCC2CA")
+        }
+        for (dir in listOf(-1f, 1f)) {
+            val r = RectF(cx + dir * spread - 17f, cy - 14f, cx + dir * spread + 17f, cy + 16f)
+            p.color = body
+            c.drawOval(r, p)
+            if (isLight) c.drawOval(r, outP)
+            p.color = inner
+            c.drawCircle(cx + dir * spread, cy + 2f, 7f, p)
+        }
+    }
+
+    private fun drawTearDrop(c: Canvas, p: Paint, cx: Float, cy: Float, r: Float, color: Int) {
+        p.color = color
+        val path = Path().apply {
+            moveTo(cx, cy - r * 1.4f)
+            cubicTo(cx + r * 1.1f, cy - r * 0.1f, cx + r, cy + r, cx, cy + r)
+            cubicTo(cx - r, cy + r, cx - r * 1.1f, cy - r * 0.1f, cx, cy - r * 1.4f)
+            close()
+        }
+        c.drawPath(path, p)
+    }
+
+    private fun drawAngerMark(c: Canvas, p: Paint, cx: Float, cy: Float, r: Float) {
+        val st = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = 6f; strokeCap = Paint.Cap.ROUND; color = Color.parseColor("#F2485B")
+        }
+        val d = r * 0.55f
+        c.drawArc(RectF(cx - r, cy - r, cx - r * 0.12f, cy - r * 0.12f), 10f, 80f, false, st)
+        c.drawArc(RectF(cx + r * 0.12f, cy - r, cx + r, cy - r * 0.12f), 90f, 80f, false, st)
+        c.drawArc(RectF(cx - r, cy + d * 0.18f, cx - r * 0.12f, cy + r), 270f, 80f, false, st)
+        c.drawArc(RectF(cx + r * 0.12f, cy + d * 0.18f, cx + r, cy + r), 190f, 80f, false, st)
+    }
+
+    private fun drawStar(c: Canvas, p: Paint, cx: Float, cy: Float, outer: Float, color: Int) {
+        p.color = color
+        val path = Path()
+        val inner = outer * 0.42f
+        for (i in 0 until 10) {
+            val ang = -Math.PI / 2 + i * Math.PI / 5
+            val rad = if (i % 2 == 0) outer else inner
+            val x = (cx + Math.cos(ang) * rad).toFloat()
+            val y = (cy + Math.sin(ang) * rad).toFloat()
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        c.drawPath(path, p)
     }
 
     private fun drawMiniPet(
@@ -246,7 +693,7 @@ class MediaLibrary(private val context: Context) {
         val outlineP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 3f * s
-            color = Color.parseColor("#CCC2CA")
+            color = Color.parseColor("#CFC4CC")
         }
 
         p.color = body
@@ -275,13 +722,15 @@ class MediaLibrary(private val context: Context) {
                 c.drawCircle(cx + 32f * s, cy - 36f * s, 23f * s, p)
             }
             else -> {
-                val earL = Path().apply { moveTo(cx - 52f * s, cy - 4f * s); lineTo(cx - 46f * s, cy - 66f * s); lineTo(cx - 10f * s, cy - 30f * s); close() }
-                val earR = Path().apply { moveTo(cx + 52f * s, cy - 4f * s); lineTo(cx + 46f * s, cy - 66f * s); lineTo(cx + 10f * s, cy - 30f * s); close() }
+                val tip = if (species == "fox") 72f * s else 66f * s
+                val earL = Path().apply { moveTo(cx - 52f * s, cy - 4f * s); lineTo(cx - 46f * s, cy - tip); lineTo(cx - 10f * s, cy - 30f * s); close() }
+                val earR = Path().apply { moveTo(cx + 52f * s, cy - 4f * s); lineTo(cx + 46f * s, cy - tip); lineTo(cx + 10f * s, cy - 30f * s); close() }
                 c.drawPath(earL, p)
                 c.drawPath(earR, p)
+                if (isLight) { c.drawPath(earL, outlineP); c.drawPath(earR, outlineP) }
                 p.color = inner
-                val iL = Path().apply { moveTo(cx - 44f * s, cy - 12f * s); lineTo(cx - 41f * s, cy - 52f * s); lineTo(cx - 18f * s, cy - 30f * s); close() }
-                val iR = Path().apply { moveTo(cx + 44f * s, cy - 12f * s); lineTo(cx + 41f * s, cy - 52f * s); lineTo(cx + 18f * s, cy - 30f * s); close() }
+                val iL = Path().apply { moveTo(cx - 44f * s, cy - 12f * s); lineTo(cx - 41f * s, cy - tip + 14f * s); lineTo(cx - 18f * s, cy - 30f * s); close() }
+                val iR = Path().apply { moveTo(cx + 44f * s, cy - 12f * s); lineTo(cx + 41f * s, cy - tip + 14f * s); lineTo(cx + 18f * s, cy - 30f * s); close() }
                 c.drawPath(iL, p)
                 c.drawPath(iR, p)
                 p.color = body
@@ -296,10 +745,16 @@ class MediaLibrary(private val context: Context) {
             p.color = inner
             c.drawOval(RectF(cx - 28f * s, cy + 2f * s, cx + 28f * s, cy + 36f * s), p)
         }
+        if (species == "shiba") {
+            p.color = inner
+            c.drawOval(RectF(cx - 28f * s, cy - 28f * s, cx - 14f * s, cy - 19f * s), p)
+            c.drawOval(RectF(cx + 14f * s, cy - 28f * s, cx + 28f * s, cy - 19f * s), p)
+        }
 
         val ey = if (species == "frog") cy - 34f * s else cy - 4f * s
         val ex = if (species == "frog") 32f * s else 24f * s
-        val eyeColor = if (body == Color.parseColor("#1C1C22") || species == "frog") Color.WHITE else Color.parseColor("#2A2024")
+        val isDark = Color.red(body) * 0.299 + Color.green(body) * 0.587 + Color.blue(body) * 0.114 < 80
+        val eyeColor = if (isDark || species == "frog") Color.WHITE else Color.parseColor("#2A2024")
         val strokeP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 5f * s
@@ -309,16 +764,31 @@ class MediaLibrary(private val context: Context) {
 
         when (mood) {
             "love" -> {
-                drawStickerHeart(c, p, cx - ex, ey, 11f * s, Color.parseColor("#F25C78"))
-                drawStickerHeart(c, p, cx + ex, ey, 11f * s, Color.parseColor("#F25C78"))
+                drawStickerHeart(c, p, cx - ex, ey, 12f * s, Color.parseColor("#F25C78"))
+                drawStickerHeart(c, p, cx + ex, ey, 12f * s, Color.parseColor("#F25C78"))
             }
             "shy", "happy_closed" -> {
                 c.drawArc(RectF(cx - ex - 12f * s, ey - 8f * s, cx - ex + 12f * s, ey + 10f * s), 190f, 160f, false, strokeP)
                 c.drawArc(RectF(cx + ex - 12f * s, ey - 8f * s, cx + ex + 12f * s, ey + 10f * s), 190f, 160f, false, strokeP)
             }
+            "kiss" -> {
+                c.drawArc(RectF(cx - ex - 12f * s, ey - 6f * s, cx - ex + 12f * s, ey + 10f * s), 10f, 160f, false, strokeP)
+                c.drawArc(RectF(cx + ex - 12f * s, ey - 6f * s, cx + ex + 12f * s, ey + 10f * s), 10f, 160f, false, strokeP)
+            }
+            "wink" -> {
+                p.color = eyeColor
+                c.drawCircle(cx - ex, ey, 12f * s, p)
+                if (eyeColor == Color.WHITE) { p.color = Color.parseColor("#1C1C22"); c.drawCircle(cx - ex, ey, 6.2f * s, p) }
+                p.color = Color.WHITE; c.drawCircle(cx - ex - 3.5f * s, ey - 4f * s, 3.2f * s, p)
+                c.drawArc(RectF(cx + ex - 12f * s, ey - 8f * s, cx + ex + 12f * s, ey + 10f * s), 190f, 160f, false, strokeP)
+            }
             "sleep" -> {
                 c.drawArc(RectF(cx - ex - 12f * s, ey - 6f * s, cx - ex + 12f * s, ey + 10f * s), 10f, 160f, false, strokeP)
                 c.drawArc(RectF(cx + ex - 12f * s, ey - 6f * s, cx + ex + 12f * s, ey + 10f * s), 10f, 160f, false, strokeP)
+            }
+            "sad" -> {
+                c.drawLine(cx - ex - 11f * s, ey + 4f * s, cx - ex + 10f * s, ey - 5f * s, strokeP)
+                c.drawLine(cx + ex + 11f * s, ey + 4f * s, cx + ex - 10f * s, ey - 5f * s, strokeP)
             }
             "pout" -> {
                 c.drawLine(cx - ex - 10f * s, ey - 6f * s, cx - ex + 8f * s, ey + 4f * s, strokeP)
@@ -339,21 +809,33 @@ class MediaLibrary(private val context: Context) {
         }
 
         // Cheeks
-        p.color = Color.parseColor("#AAFFA4BE")
-        c.drawOval(RectF(cx - 48f * s, cy + 10f * s, cx - 26f * s, cy + 24f * s), p)
-        c.drawOval(RectF(cx + 26f * s, cy + 10f * s, cx + 48f * s, cy + 24f * s), p)
+        p.color = if (mood == "shy") Color.parseColor("#D8FF89AB") else Color.parseColor("#AAFFA4BE")
+        c.drawOval(RectF(cx - 48f * s, cy + 10f * s, cx - 24f * s, cy + 25f * s), p)
+        c.drawOval(RectF(cx + 24f * s, cy + 10f * s, cx + 48f * s, cy + 25f * s), p)
 
         // Nose & mouth
-        p.color = if (body == Color.parseColor("#1C1C22")) inner else Color.parseColor("#422C24")
-        c.drawOval(RectF(cx - 6f * s, cy + 6f * s, cx + 6f * s, cy + 14f * s), p)
-        val mouthP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 3f * s
-            strokeCap = Paint.Cap.ROUND
-            color = p.color
+        p.color = if (isDark) inner else Color.parseColor("#422C24")
+        if (mood == "kiss") {
+            val mp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = 3.5f * s; strokeCap = Paint.Cap.ROUND; color = Color.parseColor("#F25C78")
+            }
+            c.drawArc(RectF(cx - 6f * s, cy + 5f * s, cx + 6f * s, cy + 15f * s), -90f, 180f, false, mp)
+            c.drawArc(RectF(cx - 6f * s, cy + 13f * s, cx + 6f * s, cy + 23f * s), -90f, 180f, false, mp)
+        } else {
+            c.drawOval(RectF(cx - 6f * s, cy + 6f * s, cx + 6f * s, cy + 14f * s), p)
+            val mouthP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 3f * s
+                strokeCap = Paint.Cap.ROUND
+                color = p.color
+            }
+            if (mood == "sad" || mood == "pout") {
+                c.drawArc(RectF(cx - 12f * s, cy + 16f * s, cx + 12f * s, cy + 30f * s), 195f, 150f, false, mouthP)
+            } else {
+                c.drawArc(RectF(cx - 14f * s, cy + 10f * s, cx, cy + 24f * s), 0f, 165f, false, mouthP)
+                c.drawArc(RectF(cx, cy + 10f * s, cx + 14f * s, cy + 24f * s), 15f, 165f, false, mouthP)
+            }
         }
-        c.drawArc(RectF(cx - 14f * s, cy + 10f * s, cx, cy + 24f * s), 0f, 165f, false, mouthP)
-        c.drawArc(RectF(cx, cy + 10f * s, cx + 14f * s, cy + 24f * s), 15f, 165f, false, mouthP)
     }
 
     private fun drawStickerHeart(c: Canvas, p: Paint, cx: Float, cy: Float, r: Float, color: Int) {
@@ -409,59 +891,78 @@ class MediaLibrary(private val context: Context) {
         )
 
         private val BUILT_IN_GIFS = listOf(
-            "love_hug.gif" to "ÔM NÀO",
-            "love_kiss.gif" to "HÔN NÈ",
-            "love_miss.gif" to "NHỚ EM",
-            "love_heart.gif" to "YÊU LẮM",
-            "love_shy.gif" to "NGẠI QUÁ",
-            "love_goodnight.gif" to "NGỦ NGON",
-            "daily_morning.gif" to "CHÀO SÁNG",
-            "daily_eat.gif" to "ĂN CƠM?",
-            "daily_date.gif" to "ĐI CHƠI?",
-            "daily_cry_miss.gif" to "NHỚ QUÁ",
-            "daily_cheer.gif" to "CỐ LÊN!",
-            "daily_ok.gif" to "ĐƯỢC LUÔN"
+            Triple("love_hug.gif", "Ôm chặt", "love"),
+            Triple("love_kiss.gif", "Hôn gió", "love"),
+            Triple("love_miss.gif", "Nhớ em", "love"),
+            Triple("love_heart.gif", "Yêu lắm", "love"),
+            Triple("love_shy.gif", "Ngại quá", "love"),
+            Triple("love_bouquet.gif", "Tặng hoa", "love"),
+            Triple("love_letter.gif", "Thư tình", "love"),
+            Triple("love_pat.gif", "Xoa đầu", "love"),
+            Triple("love_cuddle.gif", "Đắp chăn", "love"),
+            Triple("love_goodnight.gif", "Ngủ ngon", "love"),
+            Triple("daily_morning.gif", "Chào sáng", "daily"),
+            Triple("daily_eat.gif", "Ăn cơm", "daily"),
+            Triple("daily_boba.gif", "Trà sữa", "daily"),
+            Triple("daily_date.gif", "Đi chơi", "daily"),
+            Triple("daily_cry.gif", "Khóc nhè", "daily"),
+            Triple("daily_cheer.gif", "Cố lên", "daily"),
+            Triple("daily_laugh.gif", "Cười xỉu", "daily"),
+            Triple("daily_angry.gif", "Dỗi rồi", "daily"),
+            Triple("daily_run.gif", "Đang tới", "daily"),
+            Triple("daily_ok.gif", "Ok luôn", "daily")
         )
 
         private val BUILT_IN_STICKERS = listOf(
-            // Love & affection (12)
-            StickerSeed("om", "ÔM", "#FFE6EF", "#1C1C22", "#FFA4BE", "couple", "shy", "#E04A70", ""),
-            StickerSeed("hon", "HÔN", "#FCE4EE", "#FFFFFF", "#FFA8C2", "cat", "happy_closed", "#E04A70", "💋"),
-            StickerSeed("nho", "NHỚ", "#F2E9FA", "#FFFFFF", "#DFBEF5", "bunny", "open", "#8E63BD", "🥺"),
-            StickerSeed("yeu", "YÊU", "#FFE4EC", "#1C1C22", "#FFA4BE", "cat", "love", "#E0456B", "❤️"),
-            StickerSeed("thuong", "THƯƠNG", "#FFF0F5", "#F0A85B", "#FFE4C2", "cat", "happy_closed", "#D96080", "💕"),
-            StickerSeed("me", "MÊ", "#FBF0E3", "#E07D4C", "#FFF1E3", "fox", "love", "#C96B3B", "✨"),
-            StickerSeed("ngoan", "NGOAN", "#E6F4F1", "#FFFFFF", "#FFB2C9", "bunny", "happy_closed", "#3A9686", "🌸"),
-            StickerSeed("cung", "CƯNG", "#FFF3E0", "#E39A50", "#FFEAD0", "shiba", "happy_closed", "#D97A35", "💖"),
-            StickerSeed("gato", "GATO", "#FBE9E7", "#1C1C22", "#FFA4BE", "cat", "pout", "#D9534F", "😤"),
-            StickerSeed("ngai", "NGẠI", "#FFF0E2", "#E39A50", "#FFEAD0", "shiba", "shy", "#D97A35", "💗"),
-            StickerSeed("doi", "DỖI", "#E8EAF6", "#FFFFFF", "#FFB2C9", "bunny", "pout", "#5C6BC0", "💢"),
-            StickerSeed("xinloi", "XIN LỖI", "#E4EEFA", "#8FA4BE", "#DCE6F2", "cat", "open", "#4A78A8", "🙏"),
-            // Everyday life (12)
-            StickerSeed("chao", "CHÀO", "#FFF7DF", "#FFFFFF", "#FFB4C8", "bunny", "open", "#D98A2B", "☀️"),
-            StickerSeed("ngungon", "NGỦ NGON", "#E8E4F5", "#8B5F49", "#E6C8B0", "bear", "sleep", "#5D4E8C", "🌙"),
-            StickerSeed("ancom", "ĂN CƠM?", "#FFEDE0", "#F0A85B", "#FFE4C2", "cat", "open", "#D96A32", "🍜"),
-            StickerSeed("doi_bung", "ĐÓI", "#FFF3E0", "#8B5F49", "#E6C8B0", "bear", "open", "#9A6A52", "😭"),
-            StickerSeed("buon", "BUỒN", "#E6EEF9", "#8FA4BE", "#DCE6F2", "cat", "sleep", "#4A78A8", "💧"),
-            StickerSeed("vui", "VUI", "#E2F4E6", "#70BA78", "#B4E6B8", "frog", "happy_closed", "#3D7E50", "✨"),
-            StickerSeed("colen", "CỐ LÊN!", "#E2F4E6", "#70BA78", "#B4E6B8", "frog", "open", "#3D7E50", "💪"),
-            StickerSeed("ok", "OK!", "#E3F2FD", "#1C1C22", "#FFA4BE", "cat", "happy_closed", "#3582CE", "👍"),
-            StickerSeed("denroi", "ĐẾN RỒI", "#E1F2EE", "#E07D4C", "#FFF1E3", "fox", "open", "#3A9686", "🏃"),
-            StickerSeed("doixiu", "ĐỢI XÍU", "#F4EBD9", "#E39A50", "#FFEAD0", "shiba", "open", "#B06D35", "⏳"),
-            StickerSeed("met", "MỆT", "#ECEFF1", "#8B5F49", "#E6C8B0", "bear", "sleep", "#607D8B", "😮‍💨"),
-            StickerSeed("bye", "BYE!", "#E5F4F1", "#FFFFFF", "#FFB2C9", "cat", "happy_closed", "#3A9686", "👋")
+            // Love & affection (18)
+            StickerSeed("om", "Ôm chặt", "love", "#FFE6EF", "#22232B", "#FFA4BE", "cat", "hug"),
+            StickerSeed("honma", "Hôn má", "love", "#FCE4EE", "#FFFFFF", "#FFA4BE", "cat", "kiss_cheek"),
+            StickerSeed("hon", "Hôn gió", "love", "#FFE1EC", "#FFFFFF", "#FFA8C2", "cat", "kiss"),
+            StickerSeed("nho", "Nhớ lắm", "love", "#F2E9FA", "#FFFFFF", "#DFBEF5", "bunny", "heart_hold"),
+            StickerSeed("yeu", "Yêu lắm", "love", "#FFE4EC", "#22232B", "#FFA4BE", "cat", "heart_eyes"),
+            StickerSeed("thuong", "Thương", "love", "#FFF0F5", "#F0A85B", "#FFE4C2", "cat", "blush_shy"),
+            StickerSeed("tanghoa", "Tặng hoa", "love", "#FBEFF5", "#E07D4C", "#FFF1E3", "fox", "bouquet"),
+            StickerSeed("thutinh", "Thư tình", "love", "#FFE8EE", "#FFFFFF", "#FFB2C9", "bunny", "love_letter"),
+            StickerSeed("tangqua", "Tặng quà", "love", "#FFF3E0", "#E39A50", "#FFEAD0", "shiba", "gift"),
+            StickerSeed("dapchan", "Đắp chăn", "love", "#F2ECF9", "#FFFFFF", "#FFB2C9", "cat", "blanket"),
+            StickerSeed("xoadau", "Xoa đầu", "love", "#FFF0E2", "#F0A85B", "#FFE4C2", "cat", "head_pat"),
+            StickerSeed("thathinh", "Thả tim", "love", "#FFE7EF", "#E07D4C", "#FFF1E3", "fox", "wink_love"),
+            StickerSeed("ngai", "Ngại quá", "love", "#FFF0E2", "#E39A50", "#FFEAD0", "shiba", "honma"),
+            StickerSeed("gato", "Gato", "love", "#FBE9E7", "#22232B", "#FFA4BE", "cat", "jealous"),
+            StickerSeed("doi", "Dỗi rồi", "love", "#E8EAF6", "#FFFFFF", "#FFB2C9", "bunny", "pout_hmph"),
+            StickerSeed("xinloi", "Xin lỗi", "love", "#E4EEFA", "#8FA4BE", "#DCE6F2", "cat", "sorry_bow"),
+            StickerSeed("choem", "Chờ em", "love", "#F7EBF5", "#8B5F49", "#E6C8B0", "bear", "wait_heart"),
+            StickerSeed("nghidenem", "Nghĩ đến em", "love", "#FFEBF2", "#FFFFFF", "#FFB2C9", "cat", "choem"),
+            // Everyday & Mood (18)
+            StickerSeed("chao", "Chào sáng", "daily", "#FFF7DF", "#FFFFFF", "#FFB4C8", "bunny", "morning_sun"),
+            StickerSeed("ngungon", "Ngủ ngon", "daily", "#E8E4F5", "#9B6F57", "#ECD0B8", "bear", "sleep_moon"),
+            StickerSeed("ancom", "Ăn mì", "daily", "#FFEDE0", "#F0A85B", "#FFE4C2", "cat", "ramen"),
+            StickerSeed("trasua", "Trà sữa", "daily", "#FFF2E2", "#E39A50", "#FFEAD0", "shiba", "boba"),
+            StickerSeed("cafe", "Cà phê", "daily", "#EFE8E1", "#8B5F49", "#E6C8B0", "bear", "coffee"),
+            StickerSeed("doi_bung", "Đói bụng", "daily", "#FFF3E0", "#8B5F49", "#E6C8B0", "bear", "hungry"),
+            StickerSeed("vui", "Vui quá", "daily", "#E2F4E6", "#70BA78", "#B4E6B8", "frog", "happy_spark"),
+            StickerSeed("cuoi", "Cười xỉu", "daily", "#FFF4E0", "#F0A85B", "#FFE4C2", "cat", "laugh"),
+            StickerSeed("colen", "Cố lên", "daily", "#E2F4E6", "#70BA78", "#B4E6B8", "frog", "cheer"),
+            StickerSeed("ok", "Ok luôn", "daily", "#E3F2FD", "#22232B", "#FFA4BE", "cat", "ok_cool"),
+            StickerSeed("khoc", "Khóc nhè", "daily", "#E6EEF9", "#8FA4BE", "#DCE6F2", "cat", "cry"),
+            StickerSeed("buon", "Buồn hiu", "daily", "#E4EDF7", "#FFFFFF", "#FFB2C9", "bunny", "sad_rain"),
+            StickerSeed("met", "Mệt xỉu", "daily", "#ECEFF1", "#8B5F49", "#E6C8B0", "bear", "tired"),
+            StickerSeed("shock", "Giật mình", "daily", "#FFF0E5", "#E39A50", "#FFEAD0", "shiba", "shock"),
+            StickerSeed("chay", "Đang tới", "daily", "#E1F2EE", "#E07D4C", "#FFF1E3", "fox", "run"),
+            StickerSeed("nghenhac", "Nghe nhạc", "daily", "#F2EAFA", "#22232B", "#FFA4BE", "cat", "music"),
+            StickerSeed("mua", "Che mưa", "daily", "#E3EFFB", "#FFFFFF", "#FFB2C9", "cat", "umbrella"),
+            StickerSeed("bye", "Tạm biệt", "daily", "#E5F4F1", "#FFFFFF", "#FFB2C9", "cat", "wave_bye")
         )
 
         private data class StickerSeed(
             val id: String,
-            val caption: String,
+            val label: String,
+            val category: String,
             val bg: String,
-            val cat: String,
+            val body: String,
             val inner: String,
             val species: String,
-            val mood: String,
-            val labelColor: String,
-            val accentEmoji: String
+            val pose: String
         )
     }
 }

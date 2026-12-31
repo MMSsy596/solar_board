@@ -5,10 +5,13 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ImageDecoder
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -113,6 +116,7 @@ class PawKeyboardView @JvmOverloads constructor(
 
     private var drawer: QuickDrawer = QuickDrawer.NONE
     private var mediaTab: MediaTab = MediaTab.EMOJI
+    private var mediaCategory: String = "all"
     private var emojiCategoryIdx: Int = 0
     private var clipTab: ClipTab = ClipTab.TEXT
     private val drawerHits = mutableListOf<DrawerHit>()
@@ -132,8 +136,26 @@ class PawKeyboardView @JvmOverloads constructor(
     private var clipImageFileResolver: ((ImageClip) -> File?)? = null
     private var mascotFileProvider: ((String?) -> File?)? = null
 
-    // Tiny thumbnail bitmap cache (max 36 bitmaps) so 24 Stickers + 12 GIFs stay buttery smooth
-    private val thumbCache = LinkedHashMap<String, Bitmap>(36, 0.75f, true)
+    // Tiny thumbnail bitmap cache (max 48 bitmaps) so 36 Stickers + clips stay buttery smooth
+    private val thumbCache = LinkedHashMap<String, Bitmap>(48, 0.75f, true)
+    // Live animated GIF drawables cache (API 28+, capped at 12, auto-stopped when tab/drawer closed)
+    private val gifDrawableCache = LinkedHashMap<String, Drawable>(12, 0.75f, true)
+    private val activeGifKeys = HashSet<String>()
+    private val gifCallback = object : Drawable.Callback {
+        override fun invalidateDrawable(who: Drawable) {
+            if (drawer == QuickDrawer.MEDIA && mediaTab == MediaTab.GIF) {
+                invalidate()
+            }
+        }
+
+        override fun scheduleDrawable(who: Drawable, what: Runnable, `when`: Long) {
+            handler.postAtTime(what, who, `when`)
+        }
+
+        override fun unscheduleDrawable(who: Drawable, what: Runnable) {
+            handler.removeCallbacks(what, who)
+        }
+    }
 
     private var geometry: KeyboardGeometry? = null
     private var pressedKeyId: String? = null
@@ -151,6 +173,8 @@ class PawKeyboardView @JvmOverloads constructor(
 
     private var customBitmap: Bitmap? = null
     private var loadedCustomFileName: String? = null
+    private var spriteAtlasBitmap: Bitmap? = null
+    private var loadedSpriteSpecies: MascotSpecies? = null
 
     private val mascotState = MascotState()
     private val mascotRenderer = MascotRenderer()
@@ -190,6 +214,7 @@ class PawKeyboardView @JvmOverloads constructor(
     private val tempRect = RectF()
     private val panelPath = Path()
     private val iconPath = Path()
+    private val cardClipPath = Path()
     private val panelRadii = FloatArray(8)
 
     private val frameRunnable = Runnable {
@@ -223,13 +248,77 @@ class PawKeyboardView @JvmOverloads constructor(
 
     private val longPressRunnable = Runnable {
         val kr = pressedKeyRect ?: return@Runnable
+        if (drawer != QuickDrawer.NONE) return@Runnable
+        if (kr.spec.id == "comma") {
+            longPressTriggered = true
+            drawerScrollY = 0f
+            mediaTab = MediaTab.EMOJI
+            drawer = QuickDrawer.MEDIA
+            pressedKeyId = null
+            pressedKeyRect = null
+            mascotState.releaseTouches()
+            listener?.onRequestClipboardRefresh()
+            playFeedback(isAccent = true)
+            invalidate()
+            return@Runnable
+        }
         val out = kr.spec.longPressOutput
-        if (out.isNotEmpty() && drawer == QuickDrawer.NONE) {
+        if (out.isNotEmpty()) {
             longPressTriggered = true
             listener?.onTextKey(out)
             playFeedback(isAccent = true)
             invalidate()
         }
+    }
+
+    private fun isCursorSwipeKey(spec: KeySpec): Boolean =
+        spec.type == KeyType.SPACE || spec.type == KeyType.LANGUAGE || spec.type == KeyType.GLOBE
+
+    private fun hasLongPressAction(spec: KeySpec): Boolean =
+        spec.longPressOutput.isNotEmpty() || spec.id == "comma"
+
+    private fun stopAllGifDrawables() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            for (d in gifDrawableCache.values) {
+                (d as? AnimatedImageDrawable)?.stop()
+                d.callback = null
+            }
+        }
+        activeGifKeys.clear()
+    }
+
+    private fun getOrLoadGifDrawable(key: String, file: File?): Drawable? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || file == null || !file.exists()) return null
+        gifDrawableCache[key]?.let { existing ->
+            if (existing.callback == null) existing.callback = gifCallback
+            return existing
+        }
+        val drawable = runCatching {
+            val src = ImageDecoder.createSource(file)
+            ImageDecoder.decodeDrawable(src) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val maxDim = maxOf(info.size.width, info.size.height)
+                if (maxDim > 180) {
+                    val scale = 180f / maxDim
+                    decoder.setTargetSize(
+                        (info.size.width * scale).toInt().coerceAtLeast(32),
+                        (info.size.height * scale).toInt().coerceAtLeast(32)
+                    )
+                }
+            }
+        }.getOrNull() ?: return null
+        if (gifDrawableCache.size >= 12) {
+            val eldest = gifDrawableCache.entries.firstOrNull { it.key !in activeGifKeys }
+                ?: gifDrawableCache.entries.firstOrNull()
+            if (eldest != null) {
+                (eldest.value as? AnimatedImageDrawable)?.stop()
+                eldest.value.callback = null
+                gifDrawableCache.remove(eldest.key)
+            }
+        }
+        drawable.callback = gifCallback
+        gifDrawableCache[key] = drawable
+        return drawable
     }
 
     private val deleteRepeatRunnable = object : Runnable {
@@ -326,6 +415,7 @@ class PawKeyboardView @JvmOverloads constructor(
         composingPreview = preview
         candidates = items
         if (preview.isNotEmpty() && drawer != QuickDrawer.NONE) {
+            stopAllGifDrawables()
             drawer = QuickDrawer.NONE
         }
         invalidate()
@@ -340,6 +430,7 @@ class PawKeyboardView @JvmOverloads constructor(
 
     fun closeDrawers() {
         if (drawer != QuickDrawer.NONE) {
+            stopAllGifDrawables()
             drawer = QuickDrawer.NONE
             invalidate()
         }
@@ -352,10 +443,15 @@ class PawKeyboardView @JvmOverloads constructor(
         removeCallbacks(frameRunnable)
         animScheduled = false
         idleBlinkScheduled = false
+        stopAllGifDrawables()
+        gifDrawableCache.clear()
         soundEngine.release()
         customBitmap?.recycle()
         customBitmap = null
         loadedCustomFileName = null
+        spriteAtlasBitmap?.recycle()
+        spriteAtlasBitmap = null
+        loadedSpriteSpecies = null
         thumbCache.values.forEach { if (!it.isRecycled) it.recycle() }
         thumbCache.clear()
     }
@@ -374,6 +470,7 @@ class PawKeyboardView @JvmOverloads constructor(
         handler.removeCallbacks(longPressRunnable)
         handler.removeCallbacks(idleBlinkWakeRunnable)
         removeCallbacks(frameRunnable)
+        stopAllGifDrawables()
         animScheduled = false
         idleBlinkScheduled = false
     }
@@ -408,14 +505,31 @@ class PawKeyboardView @JvmOverloads constructor(
 
     private fun reloadCustomMascotIfNeeded() {
         val fileName = config.mascot.customImageFileName
-        if (fileName == loadedCustomFileName && (fileName == null || customBitmap != null)) return
-        customBitmap?.recycle()
-        customBitmap = null
-        loadedCustomFileName = fileName
-        if (fileName != null) {
-            val file = mascotFileProvider?.invoke(fileName)
-            if (file != null && file.exists()) {
-                customBitmap = runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+        if (fileName != loadedCustomFileName || (fileName != null && customBitmap == null)) {
+            customBitmap?.recycle()
+            customBitmap = null
+            loadedCustomFileName = fileName
+            if (fileName != null) {
+                val file = mascotFileProvider?.invoke(fileName)
+                if (file != null && file.exists()) {
+                    customBitmap = runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+                }
+            }
+        }
+        val species = config.mascot.species
+        val assetPath = when (species) {
+            MascotSpecies.NANBAO -> "pets/nanbao.webp"
+            MascotSpecies.KINH_DEN -> "pets/kinhden.webp"
+            else -> null
+        }
+        if (species != loadedSpriteSpecies || (assetPath != null && spriteAtlasBitmap == null)) {
+            spriteAtlasBitmap?.recycle()
+            spriteAtlasBitmap = null
+            loadedSpriteSpecies = species
+            if (assetPath != null) {
+                spriteAtlasBitmap = runCatching {
+                    context.assets.open(assetPath).use { BitmapFactory.decodeStream(it) }
+                }.getOrNull()
             }
         }
     }
@@ -437,7 +551,7 @@ class PawKeyboardView @JvmOverloads constructor(
                 }
             )
         }.getOrNull() ?: return null
-        if (thumbCache.size >= 36) {
+        if (thumbCache.size >= 48) {
             val eldest = thumbCache.entries.firstOrNull()
             if (eldest != null) {
                 eldest.value.recycle()
@@ -507,7 +621,8 @@ class PawKeyboardView @JvmOverloads constructor(
                 anchorX = geo.mascotAnchorX,
                 anchorY = geo.mascotAnchorY,
                 density = d,
-                customBitmap = customBitmap
+                customBitmap = customBitmap,
+                spriteAtlas = spriteAtlasBitmap
             )
         }
 
@@ -711,6 +826,20 @@ class PawKeyboardView @JvmOverloads constructor(
             val labelToDraw = if (spec.type == KeyType.SPACE && spaceSwiped) "◄   ►" else spec.label
             canvas.drawText(labelToDraw, tempRect.centerX(), baseline, p)
 
+            // Subtle vector smiley hint on top-right corner of comma key (hold for Emoji/Sticker/GIF)
+            if (spec.id == "comma") {
+                val hx = tempRect.right - 8.5f * d
+                val hy = tempRect.top + 8.5f * d
+                val hr = 4.0f * d
+                iconPaint.color = Color.argb(135, Color.red(c.keyText), Color.green(c.keyText), Color.blue(c.keyText))
+                iconPaint.strokeWidth = 1.15f * d
+                canvas.drawCircle(hx, hy, hr, iconPaint)
+                pillPaint.color = iconPaint.color
+                canvas.drawCircle(hx - 1.4f * d, hy - 0.8f * d, 0.7f * d, pillPaint)
+                canvas.drawCircle(hx + 1.4f * d, hy - 0.8f * d, 0.7f * d, pillPaint)
+                canvas.drawArc(hx - 2.1f * d, hy - 1.2f * d, hx + 2.1f * d, hy + 2.3f * d, 18f, 144f, false, iconPaint)
+            }
+
             // Subtle long-press hint digit on top-right corner of q..p when number row is hidden
             if (spec.longPressOutput.isNotEmpty() && spec.type == KeyType.CHAR) {
                 leftTextPaint.color = Color.argb(115, Color.red(c.keyText), Color.green(c.keyText), Color.blue(c.keyText))
@@ -733,7 +862,10 @@ class PawKeyboardView @JvmOverloads constructor(
                 canvas, geo, d, 2,
                 MascotSpecies.entries.filter { it != MascotSpecies.CUSTOM_IMAGE }
                     .map { Triple("species:${it.name}", it.displayName, null) } +
-                    listOf(Triple("mascot_toggle", if (config.mascot.enabled) "Ẩn linh vật" else "Hiện linh vật", null))
+                    listOf(
+                        Triple("mascot_pose_cycle", "Dáng: ${config.mascot.pose.displayName}", null),
+                        Triple("mascot_toggle", if (config.mascot.enabled) "Ẩn linh vật" else "Hiện linh vật", null)
+                    )
             )
             QuickDrawer.LAYOUT -> drawSimpleChipDrawer(
                 canvas, geo, d, 2,
@@ -1040,95 +1172,173 @@ class PawKeyboardView @JvmOverloads constructor(
                 drawDrawerScrollbar(canvas, geo, bodyTop, bodyBottom, d)
             }
             MediaTab.STICKER -> {
-                val listBottom = bodyBottom - 34f * d
-                val cols = 4
+                val catTop = bodyTop
+                val catH = 24f * d
+                val cats = listOf("all" to "Tất cả", "love" to "💕 Tình iu", "daily" to "☀️ Hằng ngày")
+                val cw = (geo.widthPx - pad * 2f - gap * (cats.size - 1)) / cats.size
+                cats.forEachIndexed { i, (cid, label) ->
+                    val r = RectF(pad + i * (cw + gap), catTop, pad + i * (cw + gap) + cw, catTop + catH)
+                    drawerHits.add(DrawerHit("mcat:$cid", r))
+                    val active = mediaCategory == cid
+                    keyPaint.color = if (active) c.composingPillBg else c.keyBg
+                    canvas.drawRoundRect(r, 8f * d, 8f * d, keyPaint)
+                    textPaint.color = if (active) c.composingPillText else c.keyText
+                    textPaint.textSize = 11f * d
+                    canvas.drawText(label, r.centerX(), r.centerY() - (textPaint.descent() + textPaint.ascent()) * 0.5f, textPaint)
+                }
+
+                val filtered = if (mediaCategory == "all") stickers else stickers.filter { it.category == mediaCategory || it.category == "custom" }
+                val gTop = catTop + catH + 6f * d
+                val listBottom = bodyBottom - 32f * d
+                val cols = 3
                 val cellW = (geo.widthPx - pad * 2f - gap * (cols - 1)) / cols
-                val cellH = 74f * d
-                val rows = (stickers.size + cols - 1) / cols
-                drawerMaxScrollY = (rows * (cellH + gap) - (listBottom - bodyTop)).coerceAtLeast(0f)
+                val cellH = minOf(cellW, 92f * d)
+                val rows = (filtered.size + cols - 1) / cols
+                drawerMaxScrollY = (rows * (cellH + gap) - (listBottom - gTop)).coerceAtLeast(0f)
                 drawerScrollY = drawerScrollY.coerceIn(0f, drawerMaxScrollY)
 
                 canvas.save()
-                canvas.clipRect(0f, bodyTop, geo.widthPx, listBottom)
-                stickers.forEachIndexed { i, item ->
+                canvas.clipRect(0f, gTop, geo.widthPx, listBottom)
+                filtered.forEachIndexed { i, item ->
                     val row = i / cols
                     val col = i % cols
                     val l = pad + col * (cellW + gap)
-                    val t = bodyTop + row * (cellH + gap) - drawerScrollY
-                    if (t + cellH <= bodyTop || t >= listBottom) return@forEachIndexed
+                    val t = gTop + row * (cellH + gap) - drawerScrollY
+                    if (t + cellH <= gTop || t >= listBottom) return@forEachIndexed
                     val r = RectF(l, t, l + cellW, t + cellH)
-                    drawerHits.add(DrawerHit("media:${item.id}", RectF(r.left, max(r.top, bodyTop), r.right, minOf(r.bottom, listBottom))))
-                    keyPaint.color = c.keyBg
-                    canvas.drawRoundRect(r, 12f * d, 12f * d, keyPaint)
-                    val bmp = getCachedThumb("st_${item.fileName}", mediaFileResolver?.invoke(item), 180)
+                    drawerHits.add(DrawerHit("media:${item.id}", RectF(r.left, max(r.top, gTop), r.right, minOf(r.bottom, listBottom))))
+                    val bmp = getCachedThumb("st_${item.fileName}", mediaFileResolver?.invoke(item), 256)
                     if (bmp != null) {
-                        val s = minOf(r.width(), r.height()) - 8f * d
+                        val s = minOf(r.width(), r.height()) - 2f * d
                         tempRect.set(r.centerX() - s * 0.5f, r.centerY() - s * 0.5f, r.centerX() + s * 0.5f, r.centerY() + s * 0.5f)
                         canvas.drawBitmap(bmp, null, tempRect, bitmapPaint)
                     } else {
+                        keyPaint.color = c.keyBg
+                        canvas.drawRoundRect(r, 14f * d, 14f * d, keyPaint)
                         textPaint.color = c.keyText
-                        textPaint.textSize = 12f * d
+                        textPaint.textSize = 11.5f * d
                         canvas.drawText(item.label, r.centerX(), r.centerY(), textPaint)
                     }
                 }
                 canvas.restore()
-                drawDrawerScrollbar(canvas, geo, bodyTop, listBottom, d)
-                val addBtn = RectF(pad, bodyBottom - 28f * d, geo.widthPx - pad, bodyBottom)
+                drawDrawerScrollbar(canvas, geo, gTop, listBottom, d)
+                val addBtn = RectF(pad, bodyBottom - 26f * d, geo.widthPx - pad, bodyBottom)
                 drawerHits.add(DrawerHit("studio:media", addBtn))
                 keyPaint.color = c.modifierKeyBg
                 canvas.drawRoundRect(addBtn, 10f * d, 10f * d, keyPaint)
                 textPaint.color = c.modifierKeyText
-                textPaint.textSize = 11.5f * d
+                textPaint.textSize = 11f * d
                 canvas.drawText("+ Thêm Sticker riêng trong PawBoard Studio", addBtn.centerX(), addBtn.centerY() - (textPaint.descent() + textPaint.ascent()) * 0.5f, textPaint)
             }
             MediaTab.GIF -> {
-                val listBottom = bodyBottom - 34f * d
-                if (gifs.isEmpty()) {
+                val catTop = bodyTop
+                val catH = 24f * d
+                val cats = listOf("all" to "Tất cả", "love" to "💕 Tình iu", "daily" to "☀️ Hằng ngày")
+                val cw = (geo.widthPx - pad * 2f - gap * (cats.size - 1)) / cats.size
+                cats.forEachIndexed { i, (cid, label) ->
+                    val r = RectF(pad + i * (cw + gap), catTop, pad + i * (cw + gap) + cw, catTop + catH)
+                    drawerHits.add(DrawerHit("mcat:$cid", r))
+                    val active = mediaCategory == cid
+                    keyPaint.color = if (active) c.composingPillBg else c.keyBg
+                    canvas.drawRoundRect(r, 8f * d, 8f * d, keyPaint)
+                    textPaint.color = if (active) c.composingPillText else c.keyText
+                    textPaint.textSize = 11f * d
+                    canvas.drawText(label, r.centerX(), r.centerY() - (textPaint.descent() + textPaint.ascent()) * 0.5f, textPaint)
+                }
+
+                val filtered = if (mediaCategory == "all") gifs else gifs.filter { it.category == mediaCategory || it.category == "custom" }
+                val gTop = catTop + catH + 6f * d
+                val listBottom = bodyBottom - 32f * d
+                val nowVisible = HashSet<String>()
+                if (filtered.isEmpty()) {
                     drawerMaxScrollY = 0f
                     textPaint.color = c.toolbarIconColor
                     textPaint.textSize = 12.5f * d
-                    canvas.drawText("Chưa có GIF nào. Nhập file .gif từ máy trong Studio!", geo.widthPx * 0.5f, (bodyTop + listBottom) * 0.5f, textPaint)
+                    canvas.drawText("Chưa có GIF nào. Nhập file .gif từ máy trong Studio!", geo.widthPx * 0.5f, (gTop + listBottom) * 0.5f, textPaint)
                 } else {
                     val cols = 3
                     val cellW = (geo.widthPx - pad * 2f - gap * (cols - 1)) / cols
-                    val cellH = 74f * d
-                    val rows = (gifs.size + cols - 1) / cols
-                    drawerMaxScrollY = (rows * (cellH + gap) - (listBottom - bodyTop)).coerceAtLeast(0f)
+                    val cellH = minOf(cellW, 92f * d)
+                    val rows = (filtered.size + cols - 1) / cols
+                    drawerMaxScrollY = (rows * (cellH + gap) - (listBottom - gTop)).coerceAtLeast(0f)
                     drawerScrollY = drawerScrollY.coerceIn(0f, drawerMaxScrollY)
 
                     canvas.save()
-                    canvas.clipRect(0f, bodyTop, geo.widthPx, listBottom)
-                    gifs.forEachIndexed { i, item ->
+                    canvas.clipRect(0f, gTop, geo.widthPx, listBottom)
+                    filtered.forEachIndexed { i, item ->
                         val row = i / cols
                         val col = i % cols
                         val l = pad + col * (cellW + gap)
-                        val t = bodyTop + row * (cellH + gap) - drawerScrollY
-                        if (t + cellH <= bodyTop || t >= listBottom) return@forEachIndexed
+                        val t = gTop + row * (cellH + gap) - drawerScrollY
+                        if (t + cellH <= gTop || t >= listBottom) return@forEachIndexed
                         val r = RectF(l, t, l + cellW, t + cellH)
-                        drawerHits.add(DrawerHit("media:${item.id}", RectF(r.left, max(r.top, bodyTop), r.right, minOf(r.bottom, listBottom))))
-                        keyPaint.color = c.keyBg
-                        canvas.drawRoundRect(r, 12f * d, 12f * d, keyPaint)
-                        val bmp = getCachedThumb("gif_${item.fileName}", mediaFileResolver?.invoke(item), 180, preferOpaque = true)
-                        if (bmp != null) {
-                            tempRect.set(r.left + 4f * d, r.top + 4f * d, r.right - 4f * d, r.bottom - 4f * d)
-                            canvas.drawBitmap(bmp, null, tempRect, bitmapPaint)
+                        drawerHits.add(DrawerHit("media:${item.id}", RectF(r.left, max(r.top, gTop), r.right, minOf(r.bottom, listBottom))))
+
+                        val s = minOf(r.width(), r.height()) - 2f * d
+                        tempRect.set(r.centerX() - s * 0.5f, r.centerY() - s * 0.5f, r.centerX() + s * 0.5f, r.centerY() + s * 0.5f)
+                        val file = mediaFileResolver?.invoke(item)
+                        val cacheKey = "gif_${item.fileName}"
+                        val animDrawable = getOrLoadGifDrawable(cacheKey, file)
+
+                        canvas.save()
+                        cardClipPath.reset()
+                        cardClipPath.addRoundRect(tempRect, 14f * d, 14f * d, Path.Direction.CW)
+                        canvas.clipPath(cardClipPath)
+                        if (animDrawable != null) {
+                            nowVisible.add(cacheKey)
+                            animDrawable.setBounds(
+                                tempRect.left.toInt(), tempRect.top.toInt(),
+                                tempRect.right.toInt(), tempRect.bottom.toInt()
+                            )
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && animDrawable is AnimatedImageDrawable && !animDrawable.isRunning) {
+                                animDrawable.start()
+                            }
+                            animDrawable.draw(canvas)
+                        } else {
+                            keyPaint.color = c.keyBg
+                            canvas.drawRect(tempRect, keyPaint)
+                            val bmp = getCachedThumb(cacheKey, file, 180, preferOpaque = true)
+                            if (bmp != null) {
+                                canvas.drawBitmap(bmp, null, tempRect, bitmapPaint)
+                            }
                         }
-                        pillPaint.color = 0xAA000000.toInt()
-                        tempRect.set(r.left + 6f * d, r.top + 6f * d, r.left + 38f * d, r.top + 22f * d)
+                        canvas.restore()
+
+                        // Subtle tiny translucent GIF pill tucked at top-right corner
+                        pillPaint.color = 0x6E000000
+                        val bw = 24f * d
+                        val bh = 12.5f * d
+                        tempRect.set(
+                            r.centerX() + s * 0.5f - bw - 5f * d,
+                            r.centerY() - s * 0.5f + 5f * d,
+                            r.centerX() + s * 0.5f - 5f * d,
+                            r.centerY() - s * 0.5f + 5f * d + bh
+                        )
                         canvas.drawRoundRect(tempRect, 4f * d, 4f * d, pillPaint)
                         boldTextPaint.color = Color.WHITE
-                        boldTextPaint.textSize = 9.5f * d
+                        boldTextPaint.textSize = 7.8f * d
                         canvas.drawText("GIF", tempRect.centerX(), tempRect.centerY() - (boldTextPaint.descent() + boldTextPaint.ascent()) * 0.5f, boldTextPaint)
                     }
                     canvas.restore()
-                    drawDrawerScrollbar(canvas, geo, bodyTop, listBottom, d)
+                    drawDrawerScrollbar(canvas, geo, gTop, listBottom, d)
                 }
-                val addBtn = RectF(pad, bodyBottom - 28f * d, geo.widthPx - pad, bodyBottom)
+                // Stop any GIF drawable that scrolled out of view so CPU stays minimal
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    for ((k, dr) in gifDrawableCache) {
+                        if (k !in nowVisible) {
+                            (dr as? AnimatedImageDrawable)?.stop()
+                        }
+                    }
+                }
+                activeGifKeys.clear()
+                activeGifKeys.addAll(nowVisible)
+
+                val addBtn = RectF(pad, bodyBottom - 26f * d, geo.widthPx - pad, bodyBottom)
                 drawerHits.add(DrawerHit("studio:media", addBtn))
                 keyPaint.color = c.modifierKeyBg
                 canvas.drawRoundRect(addBtn, 10f * d, 10f * d, keyPaint)
                 textPaint.color = c.modifierKeyText
-                textPaint.textSize = 11.5f * d
+                textPaint.textSize = 11f * d
                 canvas.drawText("+ Nhập file .GIF từ điện thoại trong Studio", addBtn.centerX(), addBtn.centerY() - (textPaint.descent() + textPaint.ascent()) * 0.5f, textPaint)
             }
         }
@@ -1228,19 +1438,24 @@ class PawKeyboardView @JvmOverloads constructor(
                 }
                 if (drawer != QuickDrawer.NONE) return true
 
-                // Spacebar horizontal cursor swipe
-                if (config.typing.spacebarCursorSwipe && pressedKeyRect?.spec?.type == KeyType.SPACE) {
-                    val stepPx = 18f * d
-                    val dx = x - spaceLastStepX
-                    if (abs(x - spaceDownX) > stepPx * 0.65f && !spaceSwiped) {
+                // IME / Spacebar horizontal cursor swipe (Space, VI/EN, 🌐)
+                if (config.typing.spacebarCursorSwipe && pressedKeyRect?.spec?.let { isCursorSwipeKey(it) } == true) {
+                    val deadzonePx = 12f * d
+                    val stepPx = 14f * d
+                    if (!spaceSwiped && abs(x - spaceDownX) > deadzonePx) {
                         spaceSwiped = true
+                        spaceLastStepX = x
                         invalidate()
                     }
-                    if (abs(dx) >= stepPx) {
-                        val delta = if (dx > 0) 1 else -1
-                        listener?.onCursorMove(delta)
-                        playLightTick()
-                        spaceLastStepX += delta * stepPx
+                    if (spaceSwiped) {
+                        val dx = x - spaceLastStepX
+                        if (abs(dx) >= stepPx) {
+                            val steps = (abs(dx) / stepPx).toInt().coerceAtMost(6)
+                            val dir = if (dx > 0) 1 else -1
+                            repeat(steps) { listener?.onCursorMove(dir) }
+                            playLightTick()
+                            spaceLastStepX += dir * steps * stepPx
+                        }
                     }
                     return true
                 }
@@ -1276,8 +1491,8 @@ class PawKeyboardView @JvmOverloads constructor(
                         handler.removeCallbacks(longPressRunnable)
                         pressedKeyId = hit.spec.id
                         pressedKeyRect = hit
-                        if (hit.spec.longPressOutput.isNotEmpty()) {
-                            handler.postDelayed(longPressRunnable, 360L)
+                        if (hasLongPressAction(hit.spec)) {
+                            handler.postDelayed(longPressRunnable, if (hit.spec.id == "comma") 340L else 360L)
                         }
                         invalidate()
                     }
@@ -1384,9 +1599,9 @@ class PawKeyboardView @JvmOverloads constructor(
                 listener?.onBackspace(isRepeat = false)
                 handler.removeCallbacks(deleteRepeatRunnable)
                 handler.postDelayed(deleteRepeatRunnable, 310L)
-            } else if (hit.spec.longPressOutput.isNotEmpty()) {
+            } else if (hasLongPressAction(hit.spec)) {
                 handler.removeCallbacks(longPressRunnable)
-                handler.postDelayed(longPressRunnable, 360L)
+                handler.postDelayed(longPressRunnable, if (hit.spec.id == "comma") 340L else 360L)
             }
             invalidate()
         }
@@ -1407,7 +1622,7 @@ class PawKeyboardView @JvmOverloads constructor(
 
         val kr = pressedKeyRect
         if (kr != null && kr.spec.type != KeyType.BACKSPACE && !longPressTriggered) {
-            if (!(kr.spec.type == KeyType.SPACE && spaceSwiped)) {
+            if (!(isCursorSwipeKey(kr.spec) && spaceSwiped)) {
                 dispatchKey(kr.spec)
             }
         }
@@ -1429,6 +1644,7 @@ class PawKeyboardView @JvmOverloads constructor(
     }
 
     private fun handleToolbarAction(action: ToolbarAction) {
+        val prevDrawer = drawer
         when (action) {
             ToolbarAction.THEMES -> drawer = if (drawer == QuickDrawer.THEMES) QuickDrawer.NONE else QuickDrawer.THEMES
             ToolbarAction.MASCOTS -> drawer = if (drawer == QuickDrawer.MASCOTS) QuickDrawer.NONE else QuickDrawer.MASCOTS
@@ -1451,12 +1667,18 @@ class PawKeyboardView @JvmOverloads constructor(
                 listener?.onOpenStudio(null)
             }
         }
+        if (prevDrawer == QuickDrawer.MEDIA && drawer != QuickDrawer.MEDIA) {
+            stopAllGifDrawables()
+        }
         invalidate()
     }
 
     private fun handleDrawerHit(id: String) {
         when {
-            id == "drawer:close" -> drawer = QuickDrawer.NONE
+            id == "drawer:close" -> {
+                stopAllGifDrawables()
+                drawer = QuickDrawer.NONE
+            }
             id.startsWith("preset:") -> {
                 val preset = ThemePresets.findById(id.removePrefix("preset:")) ?: return
                 listener?.onConfigChanged(ThemePresets.applyPreset(config, preset))
@@ -1466,6 +1688,11 @@ class PawKeyboardView @JvmOverloads constructor(
                 val sp = runCatching { MascotSpecies.valueOf(id.removePrefix("species:")) }.getOrNull() ?: return
                 listener?.onConfigChanged(config.copy(mascot = config.mascot.copy(species = sp, enabled = true, customImageFileName = null)))
                 drawer = QuickDrawer.NONE
+            }
+            id == "mascot_pose_cycle" -> {
+                val poses = com.pawboard.keyboard.config.MascotPose.entries
+                val next = poses[(config.mascot.pose.ordinal + 1) % poses.size]
+                listener?.onConfigChanged(config.copy(mascot = config.mascot.copy(pose = next, enabled = true)))
             }
             id == "mascot_toggle" -> {
                 listener?.onConfigChanged(config.copy(mascot = config.mascot.copy(enabled = !config.mascot.enabled)))
@@ -1499,20 +1726,32 @@ class PawKeyboardView @JvmOverloads constructor(
                 imageClips.firstOrNull { it.id == cid }?.let { listener?.onPasteImageClip(it) }
                 drawer = QuickDrawer.NONE
             }
-            id.startsWith("mtab:") -> { mediaTab = MediaTab.valueOf(id.removePrefix("mtab:")); drawerScrollY = 0f }
+            id.startsWith("mtab:") -> {
+                val nextTab = MediaTab.valueOf(id.removePrefix("mtab:"))
+                if (mediaTab == MediaTab.GIF && nextTab != MediaTab.GIF) stopAllGifDrawables()
+                mediaTab = nextTab
+                drawerScrollY = 0f
+            }
+            id.startsWith("mcat:") -> {
+                mediaCategory = id.removePrefix("mcat:")
+                drawerScrollY = 0f
+            }
             id.startsWith("ecat:") -> { emojiCategoryIdx = id.removePrefix("ecat:").toIntOrNull() ?: 0; drawerScrollY = 0f }
             id.startsWith("emoji:") -> listener?.onEmojiSelected(id.removePrefix("emoji:"))
             id.startsWith("kao:") -> {
                 listener?.onKaomojiSelected(id.removePrefix("kao:"))
+                stopAllGifDrawables()
                 drawer = QuickDrawer.NONE
             }
             id.startsWith("media:") -> {
                 val mid = id.removePrefix("media:")
                 val found = stickers.firstOrNull { it.id == mid } ?: gifs.firstOrNull { it.id == mid }
                 found?.let { listener?.onSendMediaItem(it) }
+                stopAllGifDrawables()
                 drawer = QuickDrawer.NONE
             }
             id == "studio:media" -> {
+                stopAllGifDrawables()
                 drawer = QuickDrawer.NONE
                 listener?.onOpenStudio("media")
             }

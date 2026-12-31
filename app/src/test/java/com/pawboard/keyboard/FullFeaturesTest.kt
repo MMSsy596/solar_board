@@ -186,4 +186,81 @@ class FullFeaturesTest {
         assertEquals(false, svc.shouldResetComposerOnBeforeCursor("dkdod", "dkdod"))
         assertEquals(false, svc.shouldResetComposerOnBeforeCursor("dkdod", null))
     }
+
+    @Test
+    fun commaKeyDoesNotOutputBangOnLongPress() {
+        val geo = com.pawboard.keyboard.layout.KeyboardLayoutBuilder.build(
+            1080f, 3f, KeyboardConfig().layout,
+            com.pawboard.keyboard.config.MascotConfig(),
+            com.pawboard.keyboard.layout.KeyboardPage.ALPHA, false, InputMode.VI_TELEX
+        )
+        val comma = geo.keys.first { it.spec.id == "comma" }
+        assertEquals("", comma.spec.longPressOutput)
+        val dot = geo.keys.first { it.spec.id == "dot" }
+        assertEquals("?", dot.spec.longPressOutput)
+    }
+
+    @Test
+    fun cursorOffsetStepsSafelyAcrossVietnameseAndEmoji() {
+        val svc = com.pawboard.keyboard.ime.PawBoardService.Companion
+        val text = "a🥰b" // length = 4 (emoji is 2 UTF-16 chars)
+        assertEquals(4, text.length)
+        // Forward from 0 -> 1 -> 3 (skips surrogate pair!) -> 4
+        assertEquals(1, svc.computeCursorOffset(text, 0, 1))
+        assertEquals(3, svc.computeCursorOffset(text, 1, 1))
+        assertEquals(4, svc.computeCursorOffset(text, 3, 1))
+        assertEquals(4, svc.computeCursorOffset(text, 4, 1))
+        // Backward from 4 -> 3 -> 1 -> 0
+        assertEquals(3, svc.computeCursorOffset(text, 4, -1))
+        assertEquals(1, svc.computeCursorOffset(text, 3, -1))
+        assertEquals(0, svc.computeCursorOffset(text, 1, -1))
+        assertEquals(0, svc.computeCursorOffset(text, 0, -1))
+        // Multi-step jump
+        assertEquals(3, svc.computeCursorOffset(text, 0, 2))
+    }
+
+    @Test
+    fun builtInGifsAssetPackHas20ValidGifFiles() {
+        val dir = java.io.File("src/main/assets/gifs")
+        val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".gif") } ?: emptyArray()
+        assertEquals("Expected 20 animated GIF assets", 20, files.size)
+        for (f in files) {
+            val bytes = f.readBytes()
+            assertTrue("${f.name} is unexpectedly tiny", bytes.size > 1000)
+            val header = String(bytes, 0, 6, Charsets.US_ASCII)
+            assertTrue("${f.name} has invalid GIF header: $header", header == "GIF89a" || header == "GIF87a")
+        }
+    }
+
+    @Test
+    fun mascotPoseRoundTripsAndDefaultsCleanlyForLegacyBackup() {
+        for (pose in com.pawboard.keyboard.config.MascotPose.entries) {
+            val cfg = KeyboardConfig().copy(mascot = KeyboardConfig().mascot.copy(pose = pose))
+            val json = com.pawboard.keyboard.config.ConfigJsonCodec.encode(cfg, pretty = false)
+            val parsed = com.pawboard.keyboard.config.ConfigJsonCodec.decode(json)
+            assertTrue(parsed is com.pawboard.keyboard.config.ConfigParseResult.Success)
+            assertEquals(pose, (parsed as com.pawboard.keyboard.config.ConfigParseResult.Success).config.mascot.pose)
+        }
+        val legacyJson = """{"schemaVersion":1,"mascot":{"enabled":true,"species":"CAT"}}"""
+        val legacyParsed = com.pawboard.keyboard.config.ConfigJsonCodec.decode(legacyJson)
+        assertTrue(legacyParsed is com.pawboard.keyboard.config.ConfigParseResult.Success)
+        assertEquals(
+            com.pawboard.keyboard.config.MascotPose.SITTING,
+            (legacyParsed as com.pawboard.keyboard.config.ConfigParseResult.Success).config.mascot.pose
+        )
+    }
+
+    @Test
+    fun customSpritePetsNanBaoAndKinhDenAreBundledAsValidWebp() {
+        for (name in listOf("nanbao.webp", "kinhden.webp")) {
+            val f = java.io.File("src/main/assets/pets/$name")
+            assertTrue("Missing asset pets/$name", f.exists())
+            val bytes = f.readBytes()
+            assertTrue("$name is unexpectedly tiny", bytes.size > 10_000)
+            assertEquals("RIFF", String(bytes, 0, 4, Charsets.US_ASCII))
+            assertEquals("WEBP", String(bytes, 8, 4, Charsets.US_ASCII))
+        }
+        assertTrue(com.pawboard.keyboard.config.MascotSpecies.entries.contains(com.pawboard.keyboard.config.MascotSpecies.NANBAO))
+        assertTrue(com.pawboard.keyboard.config.MascotSpecies.entries.contains(com.pawboard.keyboard.config.MascotSpecies.KINH_DEN))
+    }
 }

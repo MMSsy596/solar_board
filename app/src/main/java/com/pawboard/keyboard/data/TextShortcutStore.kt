@@ -27,7 +27,7 @@ object TextShortcutCodec {
         TextShortcut("brb", "Be right back!")
     )
 
-    fun toJsonArray(items: List<TextShortcut>): Value.Arr = Value.Arr(
+    internal fun toJsonArray(items: List<TextShortcut>): Value.Arr = Value.Arr(
         items.map {
             Value.Obj(linkedMapOf(
                 "trigger" to Value.Str(it.trigger),
@@ -36,7 +36,7 @@ object TextShortcutCodec {
         }
     )
 
-    fun fromJsonArray(node: Value?): List<TextShortcut> {
+    internal fun fromJsonArray(node: Value?): List<TextShortcut> {
         val arr = node as? Value.Arr ?: return emptyList()
         return arr.items.mapNotNull { item ->
             val obj = item as? Value.Obj ?: return@mapNotNull null

@@ -7,7 +7,18 @@ enum class MascotSpecies(val displayName: String) {
     BEAR("Gấu"),
     FROG("Ếch"),
     FOX("Cáo"),
+    NANBAO("NanBao"),
+    KINH_DEN("Kính Đen"),
     CUSTOM_IMAGE("Ảnh riêng")
+}
+
+enum class MascotPose(val displayName: String) {
+    SITTING("Ngồi"),
+    STANDING("Đứng"),
+    LYING("Nằm"),
+    CURLED("Cuộn tròn"),
+    PEEKING("Ló đầu"),
+    STRETCH("Vươn vai")
 }
 
 enum class PawPrintStyle(val displayName: String) {
@@ -90,6 +101,7 @@ data class LayoutConfig(
 data class MascotConfig(
     val enabled: Boolean = true,
     val species: MascotSpecies = MascotSpecies.CAT,
+    val pose: MascotPose = MascotPose.SITTING,
     val positionRatio: Float = 0.81f,
     val scale: Float = 1.0f,
     val bodyColor: Int = 0xFF1C1C22.toInt(),

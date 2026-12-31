@@ -177,7 +177,7 @@ class UserLanguageModel(initial: UserLanguageSnapshot = UserLanguageSnapshot()) 
         return cleaned.lowercase(Locale.getDefault())
     }
 
-    fun toJsonObject(): Value.Obj {
+    internal fun toJsonObject(): Value.Obj {
         val uObj = LinkedHashMap<String, Value>()
         unigrams.entries.sortedByDescending { it.value }.take(MAX_UNIGRAMS)
             .forEach { (k, v) -> uObj[k] = Value.Num(v.toDouble()) }
@@ -203,7 +203,7 @@ class UserLanguageModel(initial: UserLanguageSnapshot = UserLanguageSnapshot()) 
         private const val MAX_BIGRAM_TARGETS = 12
         private const val MAX_PHRASES = 80
 
-        fun fromJsonObject(node: Value?): UserLanguageSnapshot {
+        internal fun fromJsonObject(node: Value?): UserLanguageSnapshot {
             val obj = node as? Value.Obj ?: return UserLanguageSnapshot()
             val total = (obj.map["totalWordsLearned"] as? Value.Num)?.value?.toInt() ?: 0
             val uMap = linkedMapOf<String, Int>()

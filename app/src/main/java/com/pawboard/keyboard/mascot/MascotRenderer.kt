@@ -5,8 +5,10 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import com.pawboard.keyboard.config.MascotConfig
+import com.pawboard.keyboard.config.MascotPose
 import com.pawboard.keyboard.config.MascotSpecies
 import com.pawboard.keyboard.config.PawPrintStyle
 import kotlin.math.PI
@@ -20,8 +22,10 @@ class MascotRenderer {
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
+    private val spritePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val path = Path()
     private val armPath = Path()
+    private val srcRect = Rect()
     private val rect = RectF()
 
     fun drawStamps(
@@ -68,72 +72,231 @@ class MascotRenderer {
         anchorX: Float,
         anchorY: Float,
         density: Float,
-        customBitmap: Bitmap?
+        customBitmap: Bitmap?,
+        spriteAtlas: Bitmap? = null
     ) {
         if (!config.enabled) return
+        if ((config.species == MascotSpecies.NANBAO || config.species == MascotSpecies.KINH_DEN) &&
+            spriteAtlas != null && !spriteAtlas.isRecycled
+        ) {
+            drawSpritePet(canvas, state, config, anchorX, anchorY, density, spriteAtlas)
+            return
+        }
         val s = density * config.scale
         val shakeX = if (state.annoyed && config.annoyedOnDeleteHold) sin(state.shakePhase) * 2.4f * s else 0f
         val bounceY = -sin(state.headBounce * PI.toFloat()) * 4.2f * s
         val breathY = sin(state.breathPhase) * 1.1f * s
         val cx = anchorX + shakeX
         val cy = anchorY - 12f * s + bounceY + breathY
+        val pose = config.pose
 
         val isLightBody = isLightColor(config.bodyColor)
         val contourColor = 0x2E000000
+        val leftExtended = state.leftArm.active && config.elasticPawEnabled
+        val rightExtended = state.rightArm.active && config.elasticPawEnabled
+        val earTilt = sin(state.earWiggle * PI.toFloat()) * 4f
+        val tailSwing = sin(state.breathPhase * 1.15f) * 5.5f * s
 
-        // 1. Curved elastic paw arms (drawn first so shoulders blend cleanly behind body)
-        drawCurvedPawArm(
-            canvas = canvas,
-            shoulderX = cx - 10.5f * s,
-            shoulderY = cy + 6f * s,
-            tipX = if (state.leftArm.active && config.elasticPawEnabled) state.leftArm.currentX else cx - 9.5f * s,
-            tipY = if (state.leftArm.active && config.elasticPawEnabled) state.leftArm.currentY else cy + 31f * s,
-            width = 10.5f * s,
-            bodyColor = config.bodyColor,
-            padColor = config.innerEarColor,
-            isLightBody = isLightBody,
-            extended = state.leftArm.active && config.elasticPawEnabled,
-            isLeft = true,
-            s = s
-        )
-        drawCurvedPawArm(
-            canvas = canvas,
-            shoulderX = cx + 10.5f * s,
-            shoulderY = cy + 6f * s,
-            tipX = if (state.rightArm.active && config.elasticPawEnabled) state.rightArm.currentX else cx + 9.5f * s,
-            tipY = if (state.rightArm.active && config.elasticPawEnabled) state.rightArm.currentY else cy + 31f * s,
-            width = 10.5f * s,
-            bodyColor = config.bodyColor,
-            padColor = config.innerEarColor,
-            isLightBody = isLightBody,
-            extended = state.rightArm.active && config.elasticPawEnabled,
-            isLeft = false,
-            s = s
-        )
+        var angerX = cx + 22f * s
+        var angerY = cy - 23.5f * s
 
-        // 2. Soft chubby torso sitting on toolbar edge
-        paint.style = Paint.Style.FILL
-        paint.color = config.bodyColor
-        paint.alpha = 255
-        rect.set(cx - 19.5f * s, cy - 1f * s, cx + 19.5f * s, cy + 20f * s)
-        canvas.drawRoundRect(rect, 13f * s, 13f * s, paint)
-        if (isLightBody) {
-            strokePaint.color = contourColor
-            strokePaint.strokeWidth = 1.1f * s
-            canvas.drawRoundRect(rect, 13f * s, 13f * s, strokePaint)
+        when (pose) {
+            MascotPose.STANDING -> {
+                angerY = cy - 28f * s
+                // Wagging curved tail behind standing torso
+                drawCuteTail(canvas, cx + 12f * s, cy + 12f * s, cx + 27f * s, cy + 3f * s + tailSwing, cx + 24f * s, cy - 11f * s, config.bodyColor, isLightBody, contourColor, s)
+                // Two cute chubby hind legs standing on toolbar edge
+                paint.style = Paint.Style.FILL
+                paint.color = config.bodyColor
+                for (dir in listOf(-1f, 1f)) {
+                    rect.set(cx + dir * 7.5f * s - 5.2f * s, cy + 12f * s, cx + dir * 7.5f * s + 5.2f * s, cy + 29f * s)
+                    canvas.drawRoundRect(rect, 5f * s, 5f * s, paint)
+                    if (isLightBody) {
+                        strokePaint.color = contourColor
+                        strokePaint.strokeWidth = 1.0f * s
+                        canvas.drawRoundRect(rect, 5f * s, 5f * s, strokePaint)
+                    }
+                    // Tiny foot resting on edge
+                    rect.set(cx + dir * 7.5f * s - 6.2f * s, cy + 23.5f * s, cx + dir * 7.5f * s + 6.2f * s, cy + 30.5f * s)
+                    canvas.drawOval(rect, paint)
+                }
+                // Side arms (hang naturally, or stretch to tapped key!)
+                drawCurvedPawArm(canvas, cx - 12.5f * s, cy + 2f * s, if (leftExtended) state.leftArm.currentX else cx - 19f * s, if (leftExtended) state.leftArm.currentY else cy + 17f * s, 8.8f * s, config.bodyColor, config.innerEarColor, isLightBody, leftExtended, true, s)
+                drawCurvedPawArm(canvas, cx + 12.5f * s, cy + 2f * s, if (rightExtended) state.rightArm.currentX else cx + 19f * s, if (rightExtended) state.rightArm.currentY else cy + 17f * s, 8.8f * s, config.bodyColor, config.innerEarColor, isLightBody, rightExtended, false, s)
+                // Taller upright torso
+                paint.style = Paint.Style.FILL
+                paint.color = config.bodyColor
+                rect.set(cx - 15.5f * s, cy - 5f * s, cx + 15.5f * s, cy + 19.5f * s)
+                canvas.drawRoundRect(rect, 13.5f * s, 13.5f * s, paint)
+                if (isLightBody) {
+                    strokePaint.color = contourColor
+                    strokePaint.strokeWidth = 1.1f * s
+                    canvas.drawRoundRect(rect, 13.5f * s, 13.5f * s, strokePaint)
+                }
+                // Soft light tummy oval
+                paint.color = config.innerEarColor
+                paint.alpha = 88
+                rect.set(cx - 8.5f * s, cy + 2.5f * s, cx + 8.5f * s, cy + 16.5f * s)
+                canvas.drawOval(rect, paint)
+                paint.alpha = 255
+                drawHeadSlot(canvas, cx, cy - 11f * s, earTilt, s, config, state, isLightBody, contourColor, customBitmap)
+            }
+
+            MascotPose.LYING -> {
+                val baseY = cy + 6f * s
+                angerX = cx + 14f * s
+                angerY = baseY - 23f * s
+                // Tail lazily swinging at right end
+                drawCuteTail(canvas, cx + 22f * s, baseY + 6f * s, cx + 36f * s, baseY + 2f * s + tailSwing * 0.7f, cx + 33f * s, baseY - 7f * s, config.bodyColor, isLightBody, contourColor, s)
+                // Cozy loaf / sprawled horizontal body
+                paint.style = Paint.Style.FILL
+                paint.color = config.bodyColor
+                rect.set(cx - 21f * s, baseY - 3f * s, cx + 27f * s, baseY + 14.5f * s)
+                canvas.drawRoundRect(rect, 11f * s, 11f * s, paint)
+                if (isLightBody) {
+                    strokePaint.color = contourColor
+                    strokePaint.strokeWidth = 1.1f * s
+                    canvas.drawRoundRect(rect, 11f * s, 11f * s, strokePaint)
+                }
+                // Front tucked paws (or stretching!)
+                drawCurvedPawArm(canvas, cx - 12f * s, baseY + 9f * s, if (leftExtended) state.leftArm.currentX else cx - 18f * s, if (leftExtended) state.leftArm.currentY else baseY + 15.5f * s, 9.2f * s, config.bodyColor, config.innerEarColor, isLightBody, leftExtended, true, s)
+                drawCurvedPawArm(canvas, cx + 1f * s, baseY + 9f * s, if (rightExtended) state.rightArm.currentX else cx + 4f * s, if (rightExtended) state.rightArm.currentY else baseY + 15.5f * s, 9.2f * s, config.bodyColor, config.innerEarColor, isLightBody, rightExtended, false, s)
+                drawHeadSlot(canvas, cx - 8f * s, baseY - 6f * s, earTilt, s, config, state, isLightBody, contourColor, customBitmap)
+            }
+
+            MascotPose.CURLED -> {
+                val baseY = cy + 6.5f * s
+                angerX = cx + 18f * s
+                angerY = baseY - 20f * s
+                paint.style = Paint.Style.FILL
+                paint.color = config.bodyColor
+                // Cozy curled ball body
+                rect.set(cx - 23f * s, baseY - 7f * s, cx + 25f * s, baseY + 15f * s)
+                canvas.drawOval(rect, paint)
+                if (isLightBody) {
+                    strokePaint.color = contourColor
+                    strokePaint.strokeWidth = 1.1f * s
+                    canvas.drawOval(rect, strokePaint)
+                }
+                // Wrapped tail tucked warmly across front
+                drawCuteTail(canvas, cx + 21f * s, baseY + 5f * s, cx + 16f * s, baseY + 17f * s, cx - 6f * s, baseY + 14.5f * s, config.bodyColor, isLightBody, contourColor, s)
+                // Elastic paw arms still stretch cleanly when typing!
+                if (leftExtended) {
+                    drawCurvedPawArm(canvas, cx - 11f * s, baseY + 6f * s, state.leftArm.currentX, state.leftArm.currentY, 9.5f * s, config.bodyColor, config.innerEarColor, isLightBody, true, true, s)
+                }
+                if (rightExtended) {
+                    drawCurvedPawArm(canvas, cx + 11f * s, baseY + 6f * s, state.rightArm.currentX, state.rightArm.currentY, 9.5f * s, config.bodyColor, config.innerEarColor, isLightBody, true, false, s)
+                }
+                drawHeadSlot(canvas, cx - 4f * s, baseY - 3.5f * s, earTilt * 0.6f, s * 0.96f, config, state, isLightBody, contourColor, customBitmap)
+            }
+
+            MascotPose.PEEKING -> {
+                val peekY = cy + 3f * s
+                angerY = peekY - 20f * s
+                // Draw peeking head FIRST, then cute paws gripping right over the toolbar edge!
+                drawHeadSlot(canvas, cx, peekY - 3f * s, earTilt, s, config, state, isLightBody, contourColor, customBitmap)
+                drawCurvedPawArm(canvas, cx - 12f * s, peekY + 10f * s, if (leftExtended) state.leftArm.currentX else cx - 13f * s, if (leftExtended) state.leftArm.currentY else peekY + 13f * s, 10.2f * s, config.bodyColor, config.innerEarColor, isLightBody, leftExtended, true, s)
+                drawCurvedPawArm(canvas, cx + 12f * s, peekY + 10f * s, if (rightExtended) state.rightArm.currentX else cx + 13f * s, if (rightExtended) state.rightArm.currentY else peekY + 13f * s, 10.2f * s, config.bodyColor, config.innerEarColor, isLightBody, rightExtended, false, s)
+            }
+
+            MascotPose.STRETCH -> {
+                val baseY = cy + 5f * s
+                angerX = cx + 11f * s
+                angerY = baseY - 19f * s
+                // Playful raised rump + high wagging tail
+                drawCuteTail(canvas, cx + 22f * s, baseY - 5f * s, cx + 31f * s, baseY - 22f * s + tailSwing * 0.5f, cx + 22f * s, baseY - 29f * s, config.bodyColor, isLightBody, contourColor, s)
+                paint.style = Paint.Style.FILL
+                paint.color = config.bodyColor
+                // Sloped stretching back (lower front, raised rear!)
+                path.reset()
+                path.moveTo(cx - 19f * s, baseY + 12f * s)
+                path.cubicTo(cx - 12f * s, baseY + 1f * s, cx + 8f * s, baseY - 14f * s, cx + 23f * s, baseY - 7f * s)
+                path.cubicTo(cx + 30f * s, baseY - 2f * s, cx + 28f * s, baseY + 13f * s, cx + 18f * s, baseY + 15f * s)
+                path.lineTo(cx - 19f * s, baseY + 15f * s)
+                path.close()
+                canvas.drawPath(path, paint)
+                if (isLightBody) {
+                    strokePaint.color = contourColor
+                    strokePaint.strokeWidth = 1.1f * s
+                    canvas.drawPath(path, strokePaint)
+                }
+                // Rear leg brace
+                rect.set(cx + 17f * s, baseY + 6f * s, cx + 26f * s, baseY + 21f * s)
+                canvas.drawRoundRect(rect, 4.5f * s, 4.5f * s, paint)
+                // Long front stretching paws
+                drawCurvedPawArm(canvas, cx - 12f * s, baseY + 9f * s, if (leftExtended) state.leftArm.currentX else cx - 28f * s, if (leftExtended) state.leftArm.currentY else baseY + 17f * s, 9.0f * s, config.bodyColor, config.innerEarColor, isLightBody, leftExtended, true, s)
+                drawCurvedPawArm(canvas, cx - 4f * s, baseY + 11f * s, if (rightExtended) state.rightArm.currentX else cx - 12f * s, if (rightExtended) state.rightArm.currentY else baseY + 18f * s, 9.0f * s, config.bodyColor, config.innerEarColor, isLightBody, rightExtended, false, s)
+                drawHeadSlot(canvas, cx - 11f * s, baseY - 2f * s, earTilt, s * 0.96f, config, state, isLightBody, contourColor, customBitmap)
+            }
+
+            MascotPose.SITTING -> {
+                // Classic sitting pose with paws dangling over toolbar edge
+                drawCurvedPawArm(
+                    canvas = canvas,
+                    shoulderX = cx - 10.5f * s,
+                    shoulderY = cy + 6f * s,
+                    tipX = if (leftExtended) state.leftArm.currentX else cx - 9.5f * s,
+                    tipY = if (leftExtended) state.leftArm.currentY else cy + 31f * s,
+                    width = 10.5f * s,
+                    bodyColor = config.bodyColor,
+                    padColor = config.innerEarColor,
+                    isLightBody = isLightBody,
+                    extended = leftExtended,
+                    isLeft = true,
+                    s = s
+                )
+                drawCurvedPawArm(
+                    canvas = canvas,
+                    shoulderX = cx + 10.5f * s,
+                    shoulderY = cy + 6f * s,
+                    tipX = if (rightExtended) state.rightArm.currentX else cx + 9.5f * s,
+                    tipY = if (rightExtended) state.rightArm.currentY else cy + 31f * s,
+                    width = 10.5f * s,
+                    bodyColor = config.bodyColor,
+                    padColor = config.innerEarColor,
+                    isLightBody = isLightBody,
+                    extended = rightExtended,
+                    isLeft = false,
+                    s = s
+                )
+                paint.style = Paint.Style.FILL
+                paint.color = config.bodyColor
+                paint.alpha = 255
+                rect.set(cx - 19.5f * s, cy - 1f * s, cx + 19.5f * s, cy + 20f * s)
+                canvas.drawRoundRect(rect, 13f * s, 13f * s, paint)
+                if (isLightBody) {
+                    strokePaint.color = contourColor
+                    strokePaint.strokeWidth = 1.1f * s
+                    canvas.drawRoundRect(rect, 13f * s, 13f * s, strokePaint)
+                }
+                drawHeadSlot(canvas, cx, cy - 6.5f * s, earTilt, s, config, state, isLightBody, contourColor, customBitmap)
+            }
         }
 
-        // 3. Custom PNG head shortcut
+        // Cute anger vein mark (💢) during rapid Backspace hold
+        if (state.annoyed && config.annoyedOnDeleteHold) {
+            drawAngerMark(canvas, angerX, angerY, 5.5f * s, state.shakePhase)
+        }
+    }
+
+    private fun drawHeadSlot(
+        canvas: Canvas,
+        cx: Float,
+        headY: Float,
+        earTilt: Float,
+        s: Float,
+        config: MascotConfig,
+        state: MascotState,
+        isLightBody: Boolean,
+        contourColor: Int,
+        customBitmap: Bitmap?
+    ) {
         if (config.species == MascotSpecies.CUSTOM_IMAGE && customBitmap != null && !customBitmap.isRecycled) {
             val headSize = 46f * s
-            rect.set(cx - headSize * 0.5f, cy - headSize * 0.74f, cx + headSize * 0.5f, cy + headSize * 0.26f)
+            rect.set(cx - headSize * 0.5f, headY - headSize * 0.6f, cx + headSize * 0.5f, headY + headSize * 0.4f)
             canvas.drawBitmap(customBitmap, null, rect, paint)
             return
         }
-
-        val headY = cy - 6.5f * s
-        val earTilt = sin(state.earWiggle * PI.toFloat()) * 4f
-
         canvas.save()
         if (earTilt != 0f) {
             canvas.rotate(earTilt * 0.45f, cx, headY + 12f * s)
@@ -141,10 +304,88 @@ class MascotRenderer {
         drawSpeciesEarsAndHead(canvas, cx, headY, s, config, isLightBody, contourColor)
         drawDetailedFace(canvas, cx, headY, s, config, state, isLightBody)
         canvas.restore()
+    }
 
-        // Cute anger vein mark (💢) during rapid Backspace hold
+    private fun drawCuteTail(
+        canvas: Canvas,
+        x0: Float, y0: Float,
+        cx: Float, cy: Float,
+        x1: Float, y1: Float,
+        bodyColor: Int,
+        isLightBody: Boolean,
+        contourColor: Int,
+        s: Float
+    ) {
+        armPath.reset()
+        armPath.moveTo(x0, y0)
+        armPath.quadTo(cx, cy, x1, y1)
+        if (isLightBody) {
+            strokePaint.color = contourColor
+            strokePaint.strokeWidth = 7.6f * s
+            canvas.drawPath(armPath, strokePaint)
+        }
+        strokePaint.color = bodyColor
+        strokePaint.strokeWidth = 5.8f * s
+        strokePaint.alpha = 255
+        canvas.drawPath(armPath, strokePaint)
+    }
+
+    private fun drawSpritePet(
+        canvas: Canvas,
+        state: MascotState,
+        config: MascotConfig,
+        anchorX: Float,
+        anchorY: Float,
+        density: Float,
+        atlas: Bitmap
+    ) {
+        val s = density * config.scale
+        val shakeX = if (state.annoyed && config.annoyedOnDeleteHold) sin(state.shakePhase) * 2.2f * s else 0f
+        val bounceY = -sin(state.headBounce * PI.toFloat()) * 4.8f * s
+        val breathY = sin(state.breathPhase) * 1.0f * s
+        val cellW = atlas.width / 5
+        val cellH = atlas.height / 2
+
+        // Frame index mapping for 5x2 atlas:
+        // 0=standing, 1=blink, 2=wave, 3=jump, 4=sit/curled, 5=work/think, 6=lookLeft, 7=lookRight, 8=run, 9=annoyed
+        val frameIdx = when {
+            state.annoyed && config.annoyedOnDeleteHold -> 9
+            state.headBounce > 0.42f -> when (config.pose) {
+                MascotPose.STRETCH -> 3
+                MascotPose.SITTING, MascotPose.LYING -> 2
+                MascotPose.CURLED -> 5
+                else -> 2
+            }
+            config.pose == MascotPose.SITTING || config.pose == MascotPose.CURLED || config.pose == MascotPose.LYING -> 4
+            config.pose == MascotPose.STRETCH -> 8
+            state.blinkProgress > 0.65f -> 1
+            config.eyeTrackingEnabled && state.lookX < -0.35f -> 6
+            config.eyeTrackingEnabled && state.lookX > 0.35f -> 7
+            state.idleMs > 3800f -> 5
+            else -> 0
+        }
+
+        val col = frameIdx % 5
+        val row = frameIdx / 5
+        srcRect.set(col * cellW, row * cellH, (col + 1) * cellW, (row + 1) * cellH)
+
+        val drawH = 68f * s
+        val drawW = drawH * (cellW.toFloat() / cellH.toFloat())
+        val cx = anchorX + shakeX
+        val footY = anchorY + (if (config.pose == MascotPose.PEEKING) 36f else 18f) * s + bounceY + breathY
+
+        canvas.save()
+        if (config.pose == MascotPose.PEEKING) {
+            canvas.clipRect(cx - drawW * 0.7f, footY - drawH * 1.15f, cx + drawW * 0.7f, anchorY + 2f * s)
+        } else if (config.pose == MascotPose.LYING) {
+            canvas.rotate(-14f, cx, footY - drawH * 0.25f)
+        }
+        rect.set(cx - drawW * 0.5f, footY - drawH, cx + drawW * 0.5f, footY)
+        canvas.drawBitmap(atlas, srcRect, rect, spritePaint)
+        canvas.restore()
+
         if (state.annoyed && config.annoyedOnDeleteHold) {
-            drawAngerMark(canvas, cx + 22f * s, headY - 17f * s, 5.5f * s, state.shakePhase)
+            drawAngerMark(canvas, cx + drawW * 0.34f, footY - drawH * 0.86f, 5.5f * s, state.shakePhase)
         }
     }
 
@@ -205,7 +446,7 @@ class MascotRenderer {
         paint.style = Paint.Style.FILL
 
         when (config.species) {
-            MascotSpecies.CAT, MascotSpecies.CUSTOM_IMAGE -> {
+            MascotSpecies.CAT, MascotSpecies.NANBAO, MascotSpecies.KINH_DEN, MascotSpecies.CUSTOM_IMAGE -> {
                 drawRoundedEar(canvas, cx - 19f * s, cy - 2f * s, cx - 16f * s, cy - 25f * s, cx - 4f * s, cy - 11f * s, body, inner, s, isLightBody, contourColor)
                 drawRoundedEar(canvas, cx + 19f * s, cy - 2f * s, cx + 16f * s, cy - 25f * s, cx + 4f * s, cy - 11f * s, body, inner, s, isLightBody, contourColor)
             }
@@ -389,7 +630,7 @@ class MascotRenderer {
         strokePaint.color = mouthColor
         strokePaint.strokeWidth = 1.35f * s
         when (config.species) {
-            MascotSpecies.CAT, MascotSpecies.CUSTOM_IMAGE -> {
+            MascotSpecies.CAT, MascotSpecies.NANBAO, MascotSpecies.KINH_DEN, MascotSpecies.CUSTOM_IMAGE -> {
                 paint.style = Paint.Style.FILL
                 paint.color = config.innerEarColor
                 rect.set(cx - 2.0f * s, cy + 2.8f * s, cx + 2.0f * s, cy + 5.2f * s)

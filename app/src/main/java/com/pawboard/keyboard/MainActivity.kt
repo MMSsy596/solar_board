@@ -39,6 +39,7 @@ import com.pawboard.keyboard.config.ConfigRepository
 import com.pawboard.keyboard.config.ConfigValidator
 import com.pawboard.keyboard.config.InputMode
 import com.pawboard.keyboard.config.KeyboardConfig
+import com.pawboard.keyboard.config.MascotPose
 import com.pawboard.keyboard.config.MascotSpecies
 import com.pawboard.keyboard.config.PawPrintStyle
 import com.pawboard.keyboard.config.SaveResult
@@ -50,6 +51,7 @@ import com.pawboard.keyboard.data.FullBackupCodec
 import com.pawboard.keyboard.data.ImageClip
 import com.pawboard.keyboard.data.MediaItem
 import com.pawboard.keyboard.data.MediaLibrary
+import com.pawboard.keyboard.data.ScreenshotFetchResult
 import com.pawboard.keyboard.data.TextShortcutStore
 import com.pawboard.keyboard.engine.InputComposer
 import com.pawboard.keyboard.engine.UserLanguageRepository
@@ -524,6 +526,15 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
             renderControls()
         }
 
+        addSectionTitle("Kiểu dáng linh vật")
+        addChipGroup(
+            MascotPose.entries.map { it.displayName to (m.pose == it) }
+        ) { idx ->
+            val pose = MascotPose.entries[idx]
+            commitConfig(config.copy(mascot = config.mascot.copy(pose = pose, enabled = true)))
+            renderControls()
+        }
+
         val imgRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         imgRow.addView(makePillButton("Chọn ảnh PNG/JPG riêng", 0xFFF25C78.toInt(), Color.WHITE) {
             pickMascotImage.launch("image/*")
@@ -605,9 +616,10 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
             previewComposer.autoExpandShortcuts = v
             commitConfig(config.copy(typing = config.typing.copy(autoExpandShortcuts = v)))
         }
-        addSwitch("Vuốt phím Space để di chuyển con trỏ", t.spacebarCursorSwipe) { v ->
+        addSwitch("Vuốt Space / VI-EN / 🌐 để di chuyển con trỏ", t.spacebarCursorSwipe) { v ->
             commitConfig(config.copy(typing = config.typing.copy(spacebarCursorSwipe = v)))
         }
+        addInfoCard("Mẹo nhanh: Nhấn giữ phím dấu phẩy (,) để mở nhanh Emoji, Kaomoji, Sticker & GIF động.")
         addSwitch("Chạm đúp Space tự thêm dấu chấm (. )", t.doubleSpacePeriod) { v ->
             commitConfig(config.copy(typing = config.typing.copy(doubleSpacePeriod = v)))
         }
@@ -696,18 +708,40 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
         } else {
             Manifest.permission.READ_EXTERNAL_STORAGE
         }
-        val hasPerm = clipboardStore.hasImageAccessPermission()
+        val hasFullPerm = clipboardStore.hasFullImageAccessPermission()
+        val hasPartialOnly = clipboardStore.hasPartialImageAccessOnly()
+        val hasAnyPerm = clipboardStore.hasImageAccessPermission()
         addInfoCard(
-            if (hasPerm) "Đã cấp quyền Ảnh — nhấn nút 📸 Ảnh mới trong khay Clipboard để lấy nhanh ảnh chụp màn hình gần nhất."
-            else "Cần cấp quyền Ảnh để lấy nhanh ảnh chụp màn hình mới nhất vào khay dán."
+            when {
+                hasFullPerm -> "Đã cấp quyền Tất cả ảnh — ảnh chụp màn hình mới & ảnh vừa copy sẽ tự hiện trong khay Clipboard → Ảnh!"
+                hasPartialOnly -> "⚠️ Đang ở chế độ 'Chỉ ảnh đã chọn' nên Android/HyperOS sẽ ẩn ảnh chụp màn hình mới! Hãy bấm nút bên dưới để chuyển sang 'Cho phép tất cả'."
+                else -> "Cần cấp quyền Ảnh ('Cho phép tất cả') để tự lấy ảnh chụp màn hình mới nhất vào khay dán."
+            }
         )
-        controlsContainer.addView(makePillButton(if (hasPerm) "📸 Lấy ảnh chụp màn hình mới nhất" else "Cấp quyền đọc Ảnh chụp màn hình", 0xFFEAEEF5.toInt(), 0xFF283040.toInt()) {
-            if (hasPerm) {
-                val saved = clipboardStore.fetchLatestScreenshot()
-                pushPreviewData()
-                toast(if (saved != null) "Đã lưu ảnh chụp màn hình vào Clipboard!" else "Không tìm thấy ảnh chụp màn hình mới.")
-            } else {
-                requestImagePermission.launch(perm)
+        val clipPermLabel = when {
+            hasFullPerm -> "📸 Lấy ảnh chụp màn hình mới nhất"
+            hasPartialOnly -> "Mở Cài đặt → chọn 'Cho phép tất cả ảnh'"
+            else -> "Cấp quyền đọc Ảnh chụp màn hình"
+        }
+        controlsContainer.addView(makePillButton(clipPermLabel, 0xFFEAEEF5.toInt(), 0xFF283040.toInt()) {
+            when {
+                hasFullPerm -> {
+                    when (val res = clipboardStore.fetchLatestScreenshotDetailed()) {
+                        is ScreenshotFetchResult.Saved -> {
+                            pushPreviewData()
+                            toast(if (res.alreadyExists) "Ảnh mới nhất đã có sẵn trong khay Ảnh!" else "Đã lưu ảnh chụp màn hình vào Clipboard!")
+                        }
+                        is ScreenshotFetchResult.PartialAccessEmpty -> toast("Đang ở quyền 'Chỉ ảnh đã chọn' — hãy bật 'Cho phép tất cả'!")
+                        is ScreenshotFetchResult.EmptyGallery -> toast("Không thấy ảnh trong kho ảnh.")
+                        is ScreenshotFetchResult.NoPermission -> requestImagePermission.launch(perm)
+                        is ScreenshotFetchResult.Failed -> toast(res.reason)
+                    }
+                }
+                hasPartialOnly -> {
+                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+                    startActivity(intent)
+                }
+                else -> requestImagePermission.launch(perm)
             }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)).apply { bottomMargin = dp(8) })
 
@@ -723,7 +757,7 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
         controlsContainer.addView(mediaRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(6)
         })
-        addInfoCard("Hiện có ${mediaLibrary.listStickers().size} Sticker (gồm 24 Sticker Tình iu & Hằng ngày offline) và ${mediaLibrary.listGifs().size} GIF động (gồm 12 GIF Tình iu & Hằng ngày). Mở icon (•ᴗ•) trên bàn phím để gửi!")
+        addInfoCard("Hiện có ${mediaLibrary.listStickers().size} Sticker (gồm 36 Sticker minh họa Tình iu & Hằng ngày offline) và ${mediaLibrary.listGifs().size} GIF động (gồm 20 GIF Tình iu & Hằng ngày chạy động trực tiếp trong khay). Giữ phím , hoặc mở (•ᴗ•) để gửi!")
     }
 
     private fun showEditUpdateUrlDialog() {

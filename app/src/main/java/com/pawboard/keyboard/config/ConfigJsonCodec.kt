@@ -109,6 +109,7 @@ object ConfigJsonCodec {
     private fun encodeMascot(m: MascotConfig): Value.Obj = Value.Obj(linkedMapOf(
         "enabled" to Value.Bool(m.enabled),
         "species" to Value.Str(m.species.name),
+        "pose" to Value.Str(m.pose.name),
         "positionRatio" to num(m.positionRatio),
         "scale" to num(m.scale),
         "bodyColor" to hex(m.bodyColor),
@@ -208,6 +209,7 @@ object ConfigJsonCodec {
         return MascotConfig(
             enabled = obj.readBool("enabled", d.enabled, warnings),
             species = obj.readEnum("species", d.species, warnings),
+            pose = obj.readEnum("pose", d.pose, warnings),
             positionRatio = obj.readFloat("positionRatio", d.positionRatio, warnings),
             scale = obj.readFloat("scale", d.scale, warnings),
             bodyColor = obj.readColor("bodyColor", d.bodyColor, warnings),

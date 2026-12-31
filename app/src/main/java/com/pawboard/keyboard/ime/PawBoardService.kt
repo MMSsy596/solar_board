@@ -28,6 +28,7 @@ import com.pawboard.keyboard.data.ClipboardStore
 import com.pawboard.keyboard.data.ImageClip
 import com.pawboard.keyboard.data.MediaItem
 import com.pawboard.keyboard.data.MediaLibrary
+import com.pawboard.keyboard.data.ScreenshotFetchResult
 import com.pawboard.keyboard.data.TextShortcutStore
 import com.pawboard.keyboard.engine.InputComposer
 import com.pawboard.keyboard.engine.UserLanguageModel
@@ -124,7 +125,17 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         keyboardView?.applyConfig(currentConfig)
         keyboardView?.setEnterLabel(resolveEnterLabel(info))
         keyboardView?.setComposingState("", emptyList())
-        pushClipboardAndMediaToView()
+        if (currentConfig.typing.captureClipboardHistory) {
+            ioExecutor.execute {
+                clipboardStore.captureFromPrimaryClip(clipboardManager)
+                if (clipboardStore.hasFullImageAccessPermission()) {
+                    clipboardStore.fetchLatestScreenshotDetailed()
+                }
+                pushClipboardAndMediaToView()
+            }
+        } else {
+            pushClipboardAndMediaToView()
+        }
     }
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
@@ -346,14 +357,35 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
             ic.finishComposingText()
             keyboardView?.setComposingState("", emptyList())
         }
-        val keyCode = if (delta > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
-        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
-        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+        val movedBySelection = runCatching {
+            val extracted = ic.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0) ?: return@runCatching false
+            val text = extracted.text ?: return@runCatching false
+            val selStart = extracted.selectionStart
+            val selEnd = extracted.selectionEnd
+            if (selStart < 0 || selEnd < 0) return@runCatching false
+            val base = if (delta > 0) maxOf(selStart, selEnd) else minOf(selStart, selEnd)
+            val next = computeCursorOffset(text, base, delta)
+            if (next != base || selStart != selEnd) {
+                ic.setSelection(next, next)
+            }
+            true
+        }.getOrDefault(false)
+        if (!movedBySelection) {
+            val keyCode = if (delta > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+        }
     }
 
     // ---- Clipboard & Screenshot actions ----
     override fun onRequestClipboardRefresh() {
         ioExecutor.execute {
+            if (currentConfig.typing.captureClipboardHistory) {
+                clipboardStore.captureFromPrimaryClip(clipboardManager)
+                if (clipboardStore.hasFullImageAccessPermission()) {
+                    clipboardStore.fetchLatestScreenshotDetailed()
+                }
+            }
             pushClipboardAndMediaToView()
         }
     }
@@ -398,18 +430,38 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
     }
 
     override fun onRequestLatestScreenshot() {
-        if (!clipboardStore.hasImageAccessPermission()) {
-            showToast("Hãy cấp quyền Ảnh trong PawBoard Studio → Tiện ích để lấy ảnh chụp màn hình nhanh.")
-            onOpenStudio("tools")
-            return
-        }
         ioExecutor.execute {
-            val saved = clipboardStore.fetchLatestScreenshot()
+            // 1. Always check active primary clipboard for a freshly copied image first
+            if (currentConfig.typing.captureClipboardHistory) {
+                clipboardStore.captureFromPrimaryClip(clipboardManager)
+            }
+            if (!clipboardStore.hasImageAccessPermission()) {
+                pushClipboardAndMediaToView()
+                showToast("Hãy cấp quyền Ảnh trong PawBoard Studio → Tiện ích.")
+                mainHandler.post { onOpenStudio("tools") }
+                return@execute
+            }
+            val result = clipboardStore.fetchLatestScreenshotDetailed()
             pushClipboardAndMediaToView()
-            if (saved != null) {
-                showToast("Đã lấy ảnh chụp màn hình mới nhất — chạm để dán!")
-            } else {
-                showToast("Không tìm thấy ảnh chụp màn hình mới.")
+            when (result) {
+                is ScreenshotFetchResult.Saved -> {
+                    showToast(
+                        if (result.alreadyExists) "Ảnh chụp mới nhất đã có sẵn bên dưới — chạm để dán!"
+                        else "Đã lấy ảnh chụp màn hình mới nhất — chạm để dán!"
+                    )
+                }
+                is ScreenshotFetchResult.PartialAccessEmpty -> {
+                    showToast("Đang ở quyền 'Chỉ ảnh đã chọn'. Hãy bật 'Cho phép tất cả' trong Cài đặt ứng dụng!")
+                }
+                is ScreenshotFetchResult.EmptyGallery -> {
+                    showToast("Kho ảnh trống hoặc HyperOS đang ẩn ảnh khỏi app.")
+                }
+                is ScreenshotFetchResult.NoPermission -> {
+                    showToast("Chưa có quyền đọc ảnh.")
+                }
+                is ScreenshotFetchResult.Failed -> {
+                    showToast(result.reason)
+                }
             }
         }
     }
@@ -529,6 +581,19 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         fun shouldResetComposerOnBeforeCursor(composingText: String, textBeforeCursor: String?): Boolean {
             if (composingText.isEmpty() || textBeforeCursor == null) return false
             return !textBeforeCursor.endsWith(composingText)
+        }
+
+        fun computeCursorOffset(text: CharSequence, currentPos: Int, delta: Int): Int {
+            var pos = currentPos.coerceIn(0, text.length)
+            if (delta == 0) return pos
+            val step = if (delta > 0) 1 else -1
+            repeat(kotlin.math.abs(delta)) {
+                val next = runCatching {
+                    java.lang.Character.offsetByCodePoints(text, pos, step)
+                }.getOrNull() ?: return@repeat
+                pos = next.coerceIn(0, text.length)
+            }
+            return pos
         }
     }
 }

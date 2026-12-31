@@ -275,7 +275,7 @@ object KeyboardLayoutBuilder {
         enterLabel: String
     ): List<KeySpec> = buildList {
         add(modeKey)
-        add(KeySpec("comma", ",", ",", longPressOutput = "!"))
+        add(KeySpec("comma", ",", ",", longPressOutput = ""))
         add(KeySpec("space", inputMode.spaceTitle, " ", type = KeyType.SPACE, weight = if (showLanguageKey) 3.7f else 4.7f))
         if (showLanguageKey) {
             val nextMode = inputMode.next()
