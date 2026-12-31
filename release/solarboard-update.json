@@ -1,8 +1,8 @@
 {
-  "versionCode": 14,
-  "versionName": "0.5.4",
+  "versionCode": 15,
+  "versionName": "0.5.5",
   "apkUrl": "https://drive.usercontent.google.com/download?id=1QMrEem5C72ElL4BZdgsxQkgrsN2SVHCn&export=download&confirm=t",
-  "sha256": "d829d563874d7eb78b38d47d7a85ce3a397a19c5ca9664cee8ec2bdde25bf10d",
-  "sizeBytes": 6725941,
-  "changelog": "Nâng cấp toàn diện bộ gõ (4 hạng mục): (1) Giảm mạnh độ trễ khi gõ nhanh — bỏ gọi Binder IPC chặn luồng mỗi phím, batch commitText+composing, lưu đổi ngôn ngữ bất đồng bộ & cache Vibrator/VibrationEffect; (2) Chống nuốt phím & bấm nhầm — sửa multi-touch không rơi phím VI/EN/123/ABC, giữ hysteresis 28% chống nhảy phím hàng xóm khi lướt ngón, chống bấm nhầm Space/VI-EN ở khe dưới hàng z..m, sửa tọa độ ACTION_UP; (3) Thêm TypoCorrector & từ điển Việt-Anh mở rộng — gợi ý tự thêm dấu (khong→không, duoc→được, nguoi→người), sửa đảo phím & bấm nhầm phím kề (bna→bạn, gello→hello, tahnk→thank, nsy→nay), 55+ bigram dự đoán từ kế tiếp; (4) Tinh chỉnh Telex — chỉ áp dụng lặp a/e/o khi đuôi vần hợp lệ (chống biến dạng mala/lava/lolo/solo), chặn 'ưă' ở chưa+w; 57/57 test pass."
+  "sha256": "e6ff25cd2afebcdf1e4b608060002ed9ce0db38971eea3c5f69e2d9d9a9ae865",
+  "sizeBytes": 6699382,
+  "changelog": "Giữ nguyên tab chọn pet khi đổi linh vật hoặc bật/tắt pet (không tự đóng về bàn phím, dễ xem & chọn thử nhiều pet liên tục); giữ nguyên toàn bộ nâng cấp bộ gõ v0.5.4."
 }

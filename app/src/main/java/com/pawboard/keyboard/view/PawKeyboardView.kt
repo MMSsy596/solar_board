@@ -1800,7 +1800,6 @@ class PawKeyboardView @JvmOverloads constructor(
             id.startsWith("species:") -> {
                 val sp = runCatching { MascotSpecies.valueOf(id.removePrefix("species:")) }.getOrNull() ?: return
                 listener?.onConfigChanged(config.copy(mascot = config.mascot.copy(species = sp, enabled = true, customImageFileName = null)))
-                drawer = QuickDrawer.NONE
             }
             id == "mascot_pose_cycle" -> {
                 val poses = com.pawboard.keyboard.config.MascotPose.entries
@@ -1809,7 +1808,6 @@ class PawKeyboardView @JvmOverloads constructor(
             }
             id == "mascot_toggle" -> {
                 listener?.onConfigChanged(config.copy(mascot = config.mascot.copy(enabled = !config.mascot.enabled)))
-                drawer = QuickDrawer.NONE
             }
             id == "h_minus" -> updateLayout { it.copy(keyboardHeightDp = (it.keyboardHeightDp - 16f).coerceIn(190f, 390f)) }
             id == "h_plus" -> updateLayout { it.copy(keyboardHeightDp = (it.keyboardHeightDp + 16f).coerceIn(190f, 390f)) }
