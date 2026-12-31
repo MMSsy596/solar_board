@@ -57,6 +57,7 @@ import com.pawboard.keyboard.data.TextShortcutStore
 import com.pawboard.keyboard.engine.CjkDictionaryLoader
 import com.pawboard.keyboard.engine.GlideDecoder
 import com.pawboard.keyboard.engine.InputComposer
+import com.pawboard.keyboard.engine.UndoStack
 import com.pawboard.keyboard.engine.UserLanguageRepository
 import com.pawboard.keyboard.layout.KeyRect
 import com.pawboard.keyboard.ui.ColorPickerDialog
@@ -89,6 +90,7 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
 
     private var activeTab: StudioTab = StudioTab.PRESETS
     private lateinit var previewComposer: InputComposer
+    private val previewUndoStack = UndoStack()
     private var lastComposingLen = 0
     private var internalPreviewEdit = false
     private var isCheckingUpdate = false
@@ -241,6 +243,7 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
             learningEnabled = config.typing.learnUserStyle
             autoExpandShortcuts = config.typing.autoExpandShortcuts
             modernTonePlacement = config.typing.modernTonePlacement
+            stopDiacriticsForNonVietnamese = config.typing.stopDiacriticsForNonVietnamese
             shortcuts = shortcutStore.load()
         }
 
@@ -674,6 +677,10 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
             },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)).apply { bottomMargin = dp(8) }
         )
+        addSwitch("Ngừng bỏ dấu với từ không phải tiếng Việt (hello, wifi, code, work...)", t.stopDiacriticsForNonVietnamese) { v ->
+            previewComposer.stopDiacriticsForNonVietnamese = v
+            commitConfig(config.copy(typing = config.typing.copy(stopDiacriticsForNonVietnamese = v)))
+        }
         addSwitch("Bỏ dấu kiểu mới (hoà, khoẻ, thuỷ — tắt = kiểu cũ Gboard/Laban)", t.modernTonePlacement) { v ->
             previewComposer.modernTonePlacement = v
             commitConfig(config.copy(typing = config.typing.copy(modernTonePlacement = v)))
@@ -1034,6 +1041,10 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
         return when (val res = repository.save(next)) {
             is SaveResult.Ok -> {
                 config = res.config
+                if (::previewComposer.isInitialized) {
+                    previewComposer.modernTonePlacement = config.typing.modernTonePlacement
+                    previewComposer.stopDiacriticsForNonVietnamese = config.typing.stopDiacriticsForNonVietnamese
+                }
                 previewKeyboard.applyConfig(config)
                 true
             }
@@ -1050,8 +1061,29 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
     }
 
     // ---- Preview KeyboardActionListener ----
-    override fun onTextKey(text: String) = applyPreviewAction(previewComposer.processTextKey(text))
-    override fun onSpace() = applyPreviewAction(previewComposer.processSpace())
+    override fun onTextKey(text: String) {
+        val action = previewComposer.processTextKey(text)
+        if (action.commitText.isNotEmpty()) previewUndoStack.recordInsert(action.commitText)
+        applyPreviewAction(action)
+        previewKeyboard.setCanUndo(previewUndoStack.canUndo)
+    }
+    override fun onSpace() {
+        val wasComposing = previewComposer.isComposing
+        val rawBefore = if (wasComposing) previewComposer.composingText else ""
+        val mode = previewComposer.mode
+        val action = previewComposer.processSpace()
+        if (action.commitText.isNotEmpty()) {
+            if (wasComposing && action.commitText != "$rawBefore " &&
+                (mode == InputMode.VI_TELEX || mode == InputMode.EN_QWERTY)
+            ) {
+                previewUndoStack.recordReplace(rawBefore, action.commitText)
+            } else {
+                previewUndoStack.recordInsert(action.commitText)
+            }
+        }
+        applyPreviewAction(action)
+        previewKeyboard.setCanUndo(previewUndoStack.canUndo)
+    }
     override fun onBackspace(isRepeat: Boolean) {
         internalPreviewEdit = true
         try {
@@ -1062,9 +1094,12 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
                 val pos = testInput.selectionStart.coerceIn(0, editable.length)
                 val end = testInput.selectionEnd.coerceIn(pos, editable.length)
                 if (end > pos) {
+                    previewUndoStack.recordReplace(editable.subSequence(pos, end).toString(), "")
                     editable.delete(pos, end)
                     previewKeyboard.setComposingState("", emptyList())
+                    previewKeyboard.setCanUndo(previewUndoStack.canUndo)
                 } else if (pos > 0) {
+                    val deletedChar = editable[pos - 1].toString()
                     editable.delete(pos - 1, pos)
                     val before = editable.subSequence(0, (pos - 1).coerceAtLeast(0)).toString()
                     val recompose = if (previewComposer.mode == InputMode.VI_TELEX) {
@@ -1075,7 +1110,9 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
                         lastComposingLen = restored.composingText.length
                         previewKeyboard.setComposingState(restored.previewLabel.ifEmpty { restored.composingText }, restored.candidates)
                     } else {
+                        previewUndoStack.recordSingleBackspace(deletedChar)
                         previewKeyboard.setComposingState("", emptyList())
+                        previewKeyboard.setCanUndo(previewUndoStack.canUndo)
                     }
                 } else {
                     previewKeyboard.setComposingState("", emptyList())
@@ -1091,8 +1128,11 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
         internalPreviewEdit = true
         try {
             if (previewComposer.isComposing) {
+                val erased = previewComposer.composingText
                 previewComposer.reset()
+                if (erased.isNotEmpty()) previewUndoStack.recordReplace(erased, "")
                 applyPreviewAction(InputComposer.OutputAction())
+                previewKeyboard.setCanUndo(previewUndoStack.canUndo)
                 return
             }
             val editable = testInput.text
@@ -1100,7 +1140,47 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
             var start = end
             while (start > 0 && editable[start - 1].isWhitespace()) start--
             while (start > 0 && !editable[start - 1].isWhitespace()) start--
-            if (end > start) editable.delete(start, end)
+            if (end > start) {
+                previewUndoStack.recordReplace(editable.subSequence(start, end).toString(), "")
+                editable.delete(start, end)
+                previewKeyboard.setCanUndo(previewUndoStack.canUndo)
+            }
+        } finally {
+            internalPreviewEdit = false
+        }
+    }
+    override fun onUndo() {
+        internalPreviewEdit = true
+        try {
+            if (previewComposer.isComposing) {
+                previewComposer.reset()
+                applyPreviewAction(InputComposer.OutputAction())
+                previewKeyboard.setCanUndo(previewUndoStack.canUndo)
+                return
+            }
+            val entry = previewUndoStack.pop() ?: run {
+                previewKeyboard.setCanUndo(false)
+                return
+            }
+            val editable = testInput.text
+            val pos = testInput.selectionStart.coerceIn(0, editable.length)
+            if (entry.insertedText.isNotEmpty()) {
+                val start = (pos - entry.insertedText.length).coerceAtLeast(0)
+                val before = editable.subSequence(start, pos).toString()
+                if (before != entry.insertedText) {
+                    previewUndoStack.clear()
+                    previewKeyboard.setCanUndo(false)
+                    toast("Không hoàn tác được do vị trí con trỏ đã thay đổi.")
+                    return
+                }
+                editable.delete(start, pos)
+                if (entry.deletedText.isNotEmpty()) editable.insert(start, entry.deletedText)
+            } else if (entry.deletedText.isNotEmpty()) {
+                editable.insert(pos, entry.deletedText)
+            }
+            lastComposingLen = 0
+            previewKeyboard.setComposingState("", emptyList())
+            previewKeyboard.setCanUndo(previewUndoStack.canUndo)
         } finally {
             internalPreviewEdit = false
         }
@@ -1108,15 +1188,23 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
     override fun onEnter() {
         internalPreviewEdit = true
         try {
-            applyPreviewAction(previewComposer.processEnter())
+            val action = previewComposer.processEnter()
+            previewUndoStack.recordInsert(action.commitText + "\n")
+            applyPreviewAction(action)
             val pos = testInput.selectionStart.coerceIn(0, testInput.text.length)
             testInput.text.insert(pos, "\n")
             previewKeyboard.setComposingState("", emptyList())
+            previewKeyboard.setCanUndo(previewUndoStack.canUndo)
         } finally {
             internalPreviewEdit = false
         }
     }
-    override fun onCandidateSelected(candidate: String) = applyPreviewAction(previewComposer.selectCandidate(candidate))
+    override fun onCandidateSelected(candidate: String) {
+        val action = previewComposer.selectCandidate(candidate)
+        if (action.commitText.isNotEmpty()) previewUndoStack.recordInsert(action.commitText)
+        applyPreviewAction(action)
+        previewKeyboard.setCanUndo(previewUndoStack.canUndo)
+    }
     override fun onLanguageSwitched(nextMode: InputMode) {
         applyPreviewAction(previewComposer.switchMode(nextMode))
         commitConfig(config.copy(typing = config.typing.copy(inputMode = nextMode)))
@@ -1136,13 +1224,17 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
     }
     override fun onEmojiSelected(emoji: String) {
         val flushed = previewComposer.flush(learn = false)
+        previewUndoStack.recordInsert(flushed + emoji)
         applyPreviewAction(InputComposer.OutputAction(commitText = flushed + emoji))
+        previewKeyboard.setCanUndo(previewUndoStack.canUndo)
         mediaLibrary.recordEmoji(emoji)
         pushPreviewData()
     }
     override fun onKaomojiSelected(kaomoji: String) {
         val flushed = previewComposer.flush(learn = false)
+        previewUndoStack.recordInsert(flushed + kaomoji)
         applyPreviewAction(InputComposer.OutputAction(commitText = flushed + kaomoji))
+        previewKeyboard.setCanUndo(previewUndoStack.canUndo)
     }
     override fun onCursorMove(delta: Int) {
         internalPreviewEdit = true
@@ -1162,6 +1254,10 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
     override fun onRequestClipboardRefresh() = pushPreviewData()
     override fun onPasteTextClip(text: String) {
         val flushed = previewComposer.flush(learn = false)
+        if ((flushed + text).isNotEmpty()) {
+            previewUndoStack.recordInsert(flushed + text)
+            previewKeyboard.setCanUndo(previewUndoStack.canUndo)
+        }
         applyPreviewAction(InputComposer.OutputAction(commitText = flushed + text))
     }
     override fun onTogglePinClip(id: String) {
@@ -1211,8 +1307,10 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
         try {
             val pos = testInput.selectionStart.coerceIn(0, testInput.text.length)
             testInput.text.insert(pos, "$top ")
+            previewUndoStack.recordInsert("$top ")
             lastComposingLen = 0
             previewKeyboard.setComposingState("", matches.drop(1))
+            previewKeyboard.setCanUndo(previewUndoStack.canUndo)
         } finally {
             internalPreviewEdit = false
         }

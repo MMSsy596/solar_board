@@ -37,6 +37,7 @@ import com.pawboard.keyboard.data.TextShortcutStore
 import com.pawboard.keyboard.engine.CjkDictionaryLoader
 import com.pawboard.keyboard.engine.GlideDecoder
 import com.pawboard.keyboard.engine.InputComposer
+import com.pawboard.keyboard.engine.UndoStack
 import com.pawboard.keyboard.engine.UserLanguageModel
 import com.pawboard.keyboard.engine.UserLanguageRepository
 import com.pawboard.keyboard.layout.KeyRect
@@ -59,6 +60,7 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
     private var keyboardView: PawKeyboardView? = null
     private var currentConfig: KeyboardConfig = KeyboardConfig()
     private lateinit var composer: InputComposer
+    private val undoStack = UndoStack()
 
     private var isSensitiveField = false
     private var isNumericField = false
@@ -81,6 +83,7 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         composer.learningEnabled = updated.typing.learnUserStyle && !isSensitiveField
         composer.autoExpandShortcuts = updated.typing.autoExpandShortcuts
         composer.modernTonePlacement = updated.typing.modernTonePlacement
+        composer.stopDiacriticsForNonVietnamese = updated.typing.stopDiacriticsForNonVietnamese
         keyboardView?.applyConfig(updated)
     }
 
@@ -106,6 +109,7 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
             learningEnabled = currentConfig.typing.learnUserStyle
             autoExpandShortcuts = currentConfig.typing.autoExpandShortcuts
             modernTonePlacement = currentConfig.typing.modernTonePlacement
+            stopDiacriticsForNonVietnamese = currentConfig.typing.stopDiacriticsForNonVietnamese
             shortcuts = shortcutStore.load()
         }
         repository.addListener(configListener)
@@ -138,9 +142,11 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         composer.learningEnabled = currentConfig.typing.learnUserStyle && !isSensitiveField
         composer.autoExpandShortcuts = currentConfig.typing.autoExpandShortcuts
         composer.modernTonePlacement = currentConfig.typing.modernTonePlacement
+        composer.stopDiacriticsForNonVietnamese = currentConfig.typing.stopDiacriticsForNonVietnamese
         composer.shortcuts = shortcutStore.load()
         if (!restarting) {
             composer.reset()
+            undoStack.clear()
         }
         editorSyncPending = true
         freshAfterCursorMove = true
@@ -153,6 +159,7 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         keyboardView?.setDefaultPage(if (isNumericField) KeyboardPage.NUMBER_PAD else KeyboardPage.ALPHA)
         keyboardView?.setEnterLabel(resolveEnterLabel(info))
         keyboardView?.setComposingState("", emptyList())
+        keyboardView?.setCanUndo(undoStack.canUndo)
         updateAutoShift(info)
         keyboardView?.post { keyboardView?.triggerWelcomeGreeting() }
         if (currentConfig.typing.captureClipboardHistory) {
@@ -179,6 +186,8 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         if (::composer.isInitialized) {
             composer.reset()
         }
+        undoStack.clear()
+        keyboardView?.setCanUndo(false)
         super.onFinishInput()
     }
 
@@ -251,7 +260,12 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         lastKeystrokeMs = System.currentTimeMillis()
         lastSpaceTapMs = 0L
         val wasComposing = composer.isComposing
-        applyOutputAction(composer.processTextKey(text), wasComposing)
+        val action = composer.processTextKey(text)
+        if (!isSensitiveField && action.commitText.isNotEmpty()) {
+            undoStack.recordInsert(action.commitText)
+        }
+        applyOutputAction(action, wasComposing)
+        keyboardView?.setCanUndo(undoStack.canUndo)
     }
 
     override fun onSpace() {
@@ -268,8 +282,12 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
             if (before.length == 2 && before[1] == ' ' && before[0].isLetterOrDigit()) {
                 ic.deleteSurroundingText(1, 0)
                 ic.commitText(". ", 1)
+                if (!isSensitiveField) {
+                    undoStack.recordReplace(" ", ". ")
+                }
                 lastSpaceTapMs = 0L
                 keyboardView?.setComposingState("", emptyList())
+                keyboardView?.setCanUndo(undoStack.canUndo)
                 return
             }
         }
@@ -278,6 +296,16 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         val rawBefore = if (wasComposing) composer.composingText else ""
         val mode = composer.mode
         val action = composer.processSpace()
+        if (!isSensitiveField && action.commitText.isNotEmpty()) {
+            if (wasComposing && action.commitText != "$rawBefore " &&
+                (mode == InputMode.VI_TELEX || mode == InputMode.EN_QWERTY)
+            ) {
+                // Shortcut auto-expansion: Undo restores raw trigger text!
+                undoStack.recordReplace(rawBefore, action.commitText)
+            } else {
+                undoStack.recordInsert(action.commitText)
+            }
+        }
         if (wasComposing && ic != null &&
             (mode == InputMode.VI_TELEX || mode == InputMode.EN_QWERTY || mode == InputMode.KO_HANGUL) &&
             action.commitText == "$rawBefore "
@@ -293,6 +321,7 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         } else {
             applyOutputAction(action, wasComposing)
         }
+        keyboardView?.setCanUndo(undoStack.canUndo)
         updateAutoShift(currentInputEditorInfo)
     }
 
@@ -306,8 +335,12 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
             val ic = currentInputConnection ?: return
             val selected = ic.getSelectedText(0)
             if (!selected.isNullOrEmpty()) {
+                if (!isSensitiveField) {
+                    undoStack.recordReplace(selected.toString(), "")
+                }
                 ic.commitText("", 1)
                 keyboardView?.setComposingState("", emptyList())
+                keyboardView?.setCanUndo(undoStack.canUndo)
             } else {
                 val beforeDelete = ic.getTextBeforeCursor(33, 0)?.toString().orEmpty()
                 val afterDeleteExpected = if (beforeDelete.isNotEmpty()) beforeDelete.dropLast(1) else ""
@@ -324,8 +357,12 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
                     freshAfterCursorMove = false
                     keyboardView?.setComposingState(restored.previewLabel.ifEmpty { restored.composingText }, restored.candidates)
                 } else {
+                    if (!isSensitiveField && beforeDelete.isNotEmpty()) {
+                        undoStack.recordSingleBackspace(beforeDelete.last().toString())
+                    }
                     ic.deleteSurroundingText(1, 0)
                     keyboardView?.setComposingState("", emptyList())
+                    keyboardView?.setCanUndo(undoStack.canUndo)
                 }
             }
         } else {
@@ -336,18 +373,27 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
     override fun onDeleteWord() {
         lastSpaceTapMs = 0L
         if (composer.isComposing) {
+            val erased = composer.composingText
             composer.reset()
             currentInputConnection?.let { ic ->
                 ic.setComposingText("", 1)
                 ic.finishComposingText()
             }
+            if (!isSensitiveField && erased.isNotEmpty()) {
+                undoStack.recordReplace(erased, "")
+            }
             keyboardView?.setComposingState("", emptyList())
+            keyboardView?.setCanUndo(undoStack.canUndo)
             return
         }
         val ic = currentInputConnection ?: return
         val selected = ic.getSelectedText(0)
         if (!selected.isNullOrEmpty()) {
+            if (!isSensitiveField) {
+                undoStack.recordReplace(selected.toString(), "")
+            }
             ic.commitText("", 1)
+            keyboardView?.setCanUndo(undoStack.canUndo)
             return
         }
         val before = ic.getTextBeforeCursor(64, 0)?.toString().orEmpty()
@@ -357,8 +403,55 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         while (idx > 0 && !before[idx - 1].isWhitespace()) idx--
         val count = before.length - idx
         if (count > 0) {
+            if (!isSensitiveField) {
+                undoStack.recordReplace(before.substring(idx), "")
+            }
             ic.deleteSurroundingText(count, 0)
+            keyboardView?.setCanUndo(undoStack.canUndo)
         }
+    }
+
+    override fun onUndo() {
+        val ic = currentInputConnection ?: return
+        lastSpaceTapMs = 0L
+        if (composer.isComposing) {
+            composer.reset()
+            ic.setComposingText("", 1)
+            ic.finishComposingText()
+            freshAfterCursorMove = true
+            editorSyncPending = true
+            keyboardView?.setComposingState("", emptyList())
+            keyboardView?.setCanUndo(undoStack.canUndo)
+            return
+        }
+        val entry = undoStack.pop() ?: run {
+            keyboardView?.setCanUndo(false)
+            return
+        }
+        if (entry.insertedText.isNotEmpty()) {
+            val before = runCatching {
+                ic.getTextBeforeCursor(entry.insertedText.length, 0)?.toString()
+            }.getOrNull()
+            if (before != entry.insertedText) {
+                undoStack.clear()
+                keyboardView?.setCanUndo(false)
+                showToast("Không hoàn tác được do vị trí con trỏ đã thay đổi.")
+                return
+            }
+        }
+        ic.beginBatchEdit()
+        ic.finishComposingText()
+        if (entry.insertedText.isNotEmpty()) {
+            ic.deleteSurroundingText(entry.insertedText.length, 0)
+        }
+        if (entry.deletedText.isNotEmpty()) {
+            ic.commitText(entry.deletedText, 1)
+        }
+        ic.endBatchEdit()
+        freshAfterCursorMove = true
+        editorSyncPending = true
+        keyboardView?.setComposingState("", emptyList())
+        keyboardView?.setCanUndo(undoStack.canUndo)
     }
 
     override fun onEnter() {
@@ -400,7 +493,12 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
 
     override fun onCandidateSelected(candidate: String) {
         syncComposerWithEditor()
-        applyOutputAction(composer.selectCandidate(candidate))
+        val action = composer.selectCandidate(candidate)
+        if (!isSensitiveField && action.commitText.isNotEmpty()) {
+            undoStack.recordInsert(action.commitText)
+        }
+        applyOutputAction(action)
+        keyboardView?.setCanUndo(undoStack.canUndo)
     }
 
     override fun onLanguageSwitched(nextMode: InputMode) {
@@ -450,13 +548,19 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         syncComposerWithEditor(force = true)
         val mode = composer.mode
         val flushed = composer.flush(learn = composer.learningEnabled)
-        if (flushed.isNotEmpty() && (mode == InputMode.ZH_PINYIN || mode == InputMode.JA_ROMAJI)) {
+        val committedEmoji = if (flushed.isNotEmpty() && (mode == InputMode.ZH_PINYIN || mode == InputMode.JA_ROMAJI)) {
             ic.commitText(flushed + emoji, 1)
+            flushed + emoji
         } else {
             ic.beginBatchEdit()
             ic.finishComposingText()
             ic.commitText(emoji, 1)
             ic.endBatchEdit()
+            emoji
+        }
+        if (!isSensitiveField) {
+            undoStack.recordInsert(committedEmoji)
+            keyboardView?.setCanUndo(undoStack.canUndo)
         }
         ioExecutor.execute {
             mediaLibrary.recordEmoji(emoji)
@@ -469,13 +573,19 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         syncComposerWithEditor(force = true)
         val mode = composer.mode
         val flushed = composer.flush(learn = composer.learningEnabled)
-        if (flushed.isNotEmpty() && (mode == InputMode.ZH_PINYIN || mode == InputMode.JA_ROMAJI)) {
+        val committedKaomoji = if (flushed.isNotEmpty() && (mode == InputMode.ZH_PINYIN || mode == InputMode.JA_ROMAJI)) {
             ic.commitText(flushed + kaomoji, 1)
+            flushed + kaomoji
         } else {
             ic.beginBatchEdit()
             ic.finishComposingText()
             ic.commitText(kaomoji, 1)
             ic.endBatchEdit()
+            kaomoji
+        }
+        if (!isSensitiveField) {
+            undoStack.recordInsert(committedKaomoji)
+            keyboardView?.setCanUndo(undoStack.canUndo)
         }
         keyboardView?.setComposingState("", emptyList())
     }
@@ -538,13 +648,19 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         syncComposerWithEditor(force = true)
         val mode = composer.mode
         val flushed = composer.flush(learn = false)
-        if (flushed.isNotEmpty() && (mode == InputMode.ZH_PINYIN || mode == InputMode.JA_ROMAJI)) {
+        val committedPaste = if (flushed.isNotEmpty() && (mode == InputMode.ZH_PINYIN || mode == InputMode.JA_ROMAJI)) {
             ic.commitText(flushed + text, 1)
+            flushed + text
         } else {
             ic.beginBatchEdit()
             ic.finishComposingText()
             ic.commitText(text, 1)
             ic.endBatchEdit()
+            text
+        }
+        if (!isSensitiveField && committedPaste.isNotEmpty()) {
+            undoStack.recordInsert(committedPaste)
+            keyboardView?.setCanUndo(undoStack.canUndo)
         }
         keyboardView?.setComposingState("", emptyList())
     }
@@ -636,6 +752,10 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         ic.finishComposingText()
         ic.commitText("$top ", 1)
         ic.endBatchEdit()
+        if (!isSensitiveField) {
+            undoStack.recordInsert("$top ")
+            keyboardView?.setCanUndo(undoStack.canUndo)
+        }
         composer.languageModel.learnWord(top, composer.learningEnabled)
         freshAfterCursorMove = false
         val suggestions = (matches.drop(1) + composer.languageModel.suggestNextWord(3)).distinct().take(6)
@@ -692,6 +812,10 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
                                 ic.finishComposingText()
                                 ic.commitText("$text ", 1)
                                 ic.endBatchEdit()
+                                if (!isSensitiveField) {
+                                    undoStack.recordInsert("$text ")
+                                    keyboardView?.setCanUndo(undoStack.canUndo)
+                                }
                             }
                             composer.reset()
                             keyboardView?.setComposingState("", emptyList())
@@ -797,12 +921,18 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         composer.reset()
         ic.beginBatchEdit()
         ic.finishComposingText()
-        if (lastTranslateHadSelection) {
+        val inserted = if (lastTranslateHadSelection) {
             ic.commitText(text, 1)
+            text
         } else {
             ic.commitText(" $text", 1)
+            " $text"
         }
         ic.endBatchEdit()
+        if (!isSensitiveField && inserted.isNotEmpty()) {
+            undoStack.recordInsert(inserted)
+            keyboardView?.setCanUndo(undoStack.canUndo)
+        }
         lastTranslateHadSelection = false
         keyboardView?.setComposingState("", emptyList())
     }

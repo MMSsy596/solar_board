@@ -52,6 +52,7 @@ interface KeyboardActionListener {
     fun onSpace()
     fun onBackspace(isRepeat: Boolean)
     fun onDeleteWord()
+    fun onUndo() {}
     fun onEnter()
     fun onCandidateSelected(candidate: String)
     fun onLanguageSwitched(nextMode: InputMode)
@@ -141,6 +142,8 @@ class PawKeyboardView @JvmOverloads constructor(
     private var stickers: List<MediaItem> = emptyList()
     private var gifs: List<MediaItem> = emptyList()
     private var voiceListening: Boolean = false
+    private var canUndo: Boolean = false
+    private val candidateUndoRect = RectF()
     private var translateTarget: TranslateTarget = TranslateTarget.EN
     private var translateSourceText: String = ""
     private var translateResultText: String = ""
@@ -477,6 +480,12 @@ class PawKeyboardView @JvmOverloads constructor(
         invalidate()
     }
 
+    fun setCanUndo(enabled: Boolean) {
+        if (canUndo == enabled) return
+        canUndo = enabled
+        invalidate()
+    }
+
     fun setTranslateState(
         source: String = translateSourceText,
         result: String = translateResultText,
@@ -685,6 +694,7 @@ class PawKeyboardView @JvmOverloads constructor(
             if (drawer == QuickDrawer.NONE && (candidates.isNotEmpty() || composingPreview.isNotEmpty())) {
                 drawCandidateStrip(canvas, tb, d)
             } else {
+                candidateUndoRect.setEmpty()
                 drawToolbarIcons(canvas, geo, d)
             }
         }
@@ -776,6 +786,7 @@ class PawKeyboardView @JvmOverloads constructor(
             val isActive = when (btn.id) {
                 ToolbarAction.THEMES -> drawer == QuickDrawer.THEMES
                 ToolbarAction.MASCOTS -> drawer == QuickDrawer.MASCOTS
+                ToolbarAction.UNDO -> false
                 ToolbarAction.CLIPBOARD -> drawer == QuickDrawer.CLIPBOARD
                 ToolbarAction.MEDIA -> drawer == QuickDrawer.MEDIA
                 ToolbarAction.TRANSLATE -> drawer == QuickDrawer.TRANSLATE
@@ -784,7 +795,11 @@ class PawKeyboardView @JvmOverloads constructor(
                 ToolbarAction.NUMBERS_TOGGLE -> config.layout.showNumberRow
                 ToolbarAction.OPEN_STUDIO -> false
             }
-            val color = if (isActive) activeColor else idleColor
+            val color = when {
+                btn.id == ToolbarAction.UNDO && !canUndo -> Color.argb(95, Color.red(idleColor), Color.green(idleColor), Color.blue(idleColor))
+                isActive -> activeColor
+                else -> idleColor
+            }
             iconPaint.color = color
             iconPaint.strokeWidth = 1.8f * d
             if (isActive) {
@@ -806,6 +821,9 @@ class PawKeyboardView @JvmOverloads constructor(
                     iconPath.lineTo(cx + r * 0.56f, cy - r * 0.68f)
                     iconPath.lineTo(cx + r * 0.68f, cy + r * 0.42f)
                     canvas.drawPath(iconPath, iconPaint)
+                }
+                ToolbarAction.UNDO -> {
+                    drawUndoIcon(canvas, cx, cy, r * 0.88f, color, d)
                 }
                 ToolbarAction.CLIPBOARD -> {
                     tempRect.set(cx - r * 0.66f, cy - r * 0.75f, cx + r * 0.66f, cy + r * 0.85f)
@@ -854,11 +872,38 @@ class PawKeyboardView @JvmOverloads constructor(
         }
     }
 
+    private fun drawUndoIcon(canvas: Canvas, cx: Float, cy: Float, r: Float, color: Int, d: Float) {
+        iconPaint.color = color
+        iconPaint.strokeWidth = 1.9f * d
+        // Curved arrow body looping clockwise from left-top back to bottom-right
+        tempRect.set(cx - r * 0.72f, cy - r * 0.42f, cx + r * 0.78f, cy + r * 0.92f)
+        canvas.drawArc(tempRect, 200f, 155f, false, iconPaint)
+        // Arrowhead pointing left-down on the left end of the arc
+        val tipX = cx - r * 0.82f
+        val tipY = cy + r * 0.05f
+        iconPath.reset()
+        iconPath.moveTo(tipX - r * 0.04f, tipY - r * 0.56f)
+        iconPath.lineTo(tipX, tipY)
+        iconPath.lineTo(tipX + r * 0.56f, tipY - r * 0.08f)
+        canvas.drawPath(iconPath, iconPaint)
+    }
+
     private fun drawCandidateStrip(canvas: Canvas, tb: RectBounds, d: Float) {
         val c = config.colors
         candidateRects.clear()
+        candidateUndoRect.setEmpty()
         var curX = 10f * d
         val maxRight = (geometry?.mascotAnchorX ?: tb.right) - 34f * d
+
+        // Gboard-style compact Undo button pinned to the left edge of the candidate strip
+        if ((canUndo || composingPreview.isNotEmpty()) && maxRight - curX >= 110f * d) {
+            val btnSize = 28f * d
+            candidateUndoRect.set(curX - 2f * d, tb.centerY - btnSize * 0.5f, curX + btnSize - 2f * d, tb.centerY + btnSize * 0.5f)
+            pillPaint.color = Color.argb(26, Color.red(c.toolbarIconColor), Color.green(c.toolbarIconColor), Color.blue(c.toolbarIconColor))
+            canvas.drawCircle(candidateUndoRect.centerX(), candidateUndoRect.centerY(), btnSize * 0.46f, pillPaint)
+            drawUndoIcon(canvas, candidateUndoRect.centerX(), candidateUndoRect.centerY(), 6.8f * d, c.toolbarIconColor, d)
+            curX += btnSize + 6f * d
+        }
 
         val showSubRaw = composingPreview.isNotEmpty() && candidates.firstOrNull() != composingPreview
         if (showSubRaw) {
@@ -1860,6 +1905,11 @@ class PawKeyboardView @JvmOverloads constructor(
 
     private fun handleDownAt(x: Float, y: Float, geo: KeyboardGeometry) {
         if (drawer == QuickDrawer.NONE && (candidates.isNotEmpty() || composingPreview.isNotEmpty())) {
+            if (!candidateUndoRect.isEmpty && candidateUndoRect.contains(x, y)) {
+                listener?.onUndo()
+                playFeedback(isAccent = false)
+                return
+            }
             val hitCand = candidateRects.firstOrNull { it.second.contains(x, y) }
             if (hitCand != null) {
                 listener?.onCandidateSelected(hitCand.first)
@@ -2038,6 +2088,10 @@ class PawKeyboardView @JvmOverloads constructor(
         when (action) {
             ToolbarAction.THEMES -> drawer = if (drawer == QuickDrawer.THEMES) QuickDrawer.NONE else QuickDrawer.THEMES
             ToolbarAction.MASCOTS -> drawer = if (drawer == QuickDrawer.MASCOTS) QuickDrawer.NONE else QuickDrawer.MASCOTS
+            ToolbarAction.UNDO -> {
+                drawer = QuickDrawer.NONE
+                listener?.onUndo()
+            }
             ToolbarAction.CLIPBOARD -> {
                 drawerScrollY = 0f
                 drawer = if (drawer == QuickDrawer.CLIPBOARD) QuickDrawer.NONE else QuickDrawer.CLIPBOARD

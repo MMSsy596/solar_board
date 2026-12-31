@@ -1,8 +1,8 @@
 {
-  "versionCode": 17,
-  "versionName": "0.6.0",
+  "versionCode": 18,
+  "versionName": "0.6.1",
   "apkUrl": "https://drive.usercontent.google.com/download?id=1QMrEem5C72ElL4BZdgsxQkgrsN2SVHCn&export=download&confirm=t",
-  "sha256": "a2a124778e95f3d04b04a25fe9ce47824350ba3fb1698a2c2c08a3d2c4260fbd",
-  "sizeBytes": 7054192,
-  "changelog": "Bản lớn SolarBoard v0.6.0 (đủ tính năng như Gboard): (1) Gõ lướt (Glide/Swipe typing) với vệt sáng theo ngón tay cho VI & EN; (2) Gõ giọng nói (Voice typing) trực tiếp trên thanh công cụ (icon 🎙, hỗ trợ đủ 5 ngôn ngữ VI/EN/ZH/JA/KO); (3) Chế độ 1 tay (Đầy đủ | Trái | Phải) kèm nút đổi bên ⇄ & mở rộng ⤢; (4) Dịch trực tiếp (icon 译) ngay trên bàn phím qua HTTPS (dịch chọn text/câu vừa gõ & chèn 1 chạm); (5) Tích hợp từ điển ZH/JA/KO thật 28.445 mục (12.500 CC-CEDICT, 9.945 Google Mozc, 6.000 Hangul FrequencyWords) nạp nền siêu nhẹ (+175 KB nén); (6) Gợi ý cụm từ tiếp theo (next-phrase) đa từ cho Việt & Anh; 66/66 test pass."
+  "sha256": "575f8612037a4fb6997705d0f29abddccdf40793c802b46faeb0a504eca1f9e9",
+  "sizeBytes": 7064292,
+  "changelog": "SolarBoard v0.6.1: (1) Thêm tùy chọn 'Ngừng bỏ dấu với từ không phải tiếng Việt' (mặc định BẬT trong Ngôn ngữ & Âm): tự khôi phục đúng chữ gốc cho từ tiếng Anh/từ kỹ thuật (hello, wifi, code, work, solar, fast, SolarBoard, GitHub...) mà vẫn giữ nguyên các phím hủy dấu tiếng Việt; (2) Thêm nút Undo (↶) kiểu Gboard trên thanh công cụ (cả bản đầy đủ & 1 tay) và mép trái thanh gợi ý khi đang gõ — hoàn tác Space/viết tắt/chấm đúp/⌫ gộp/vuốt xóa từ/chọn gợi ý/emoji/paste/Glide/giọng nói/dịch, có kiểm tra an toàn con trỏ và không lưu ở ô mật khẩu; 73/73 unit test pass."
 }

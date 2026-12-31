@@ -147,6 +147,7 @@ object ConfigJsonCodec {
         "doubleSpacePeriod" to Value.Bool(t.doubleSpacePeriod),
         "captureClipboardHistory" to Value.Bool(t.captureClipboardHistory),
         "modernTonePlacement" to Value.Bool(t.modernTonePlacement),
+        "stopDiacriticsForNonVietnamese" to Value.Bool(t.stopDiacriticsForNonVietnamese),
         "glideTypingEnabled" to Value.Bool(t.glideTypingEnabled)
     ))
 
@@ -253,6 +254,7 @@ object ConfigJsonCodec {
             doubleSpacePeriod = obj.readBool("doubleSpacePeriod", d.doubleSpacePeriod, warnings),
             captureClipboardHistory = obj.readBool("captureClipboardHistory", d.captureClipboardHistory, warnings),
             modernTonePlacement = obj.readBool("modernTonePlacement", d.modernTonePlacement, warnings),
+            stopDiacriticsForNonVietnamese = obj.readBool("stopDiacriticsForNonVietnamese", d.stopDiacriticsForNonVietnamese, warnings),
             glideTypingEnabled = obj.readBool("glideTypingEnabled", d.glideTypingEnabled, warnings)
         )
     }

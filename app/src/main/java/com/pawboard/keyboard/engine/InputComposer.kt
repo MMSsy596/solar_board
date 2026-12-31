@@ -21,6 +21,9 @@ class InputComposer(
     var modernTonePlacement: Boolean
         get() = telex.modernTonePlacement
         set(value) { telex.modernTonePlacement = value }
+    var stopDiacriticsForNonVietnamese: Boolean
+        get() = telex.stopDiacriticsForNonVietnamese
+        set(value) { telex.stopDiacriticsForNonVietnamese = value }
     var shortcuts: List<TextShortcut> = TextShortcutCodec.defaultShortcuts
 
     private val telex = TelexEngine()

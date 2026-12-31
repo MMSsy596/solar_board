@@ -61,6 +61,7 @@ data class ToolbarButtonSpec(
 enum class ToolbarAction {
     THEMES,
     MASCOTS,
+    UNDO,
     CLIPBOARD,
     MEDIA,
     TRANSLATE,

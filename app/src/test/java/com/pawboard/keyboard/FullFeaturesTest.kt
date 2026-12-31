@@ -132,7 +132,11 @@ class FullFeaturesTest {
                 shifted = false,
                 inputMode = InputMode.VI_TELEX
             )
-            assertEquals("Expected all 8 toolbar icons visible at pos=$pos", 8, geo.toolbarButtons.size)
+            assertEquals("Expected all 9 toolbar icons visible at pos=$pos", 9, geo.toolbarButtons.size)
+            assertTrue(
+                "Expected UNDO action on toolbar at pos=$pos",
+                geo.toolbarButtons.any { it.id == com.pawboard.keyboard.layout.ToolbarAction.UNDO }
+            )
             for (btn in geo.toolbarButtons) {
                 val overlaps = geo.mascotAnchorX > btn.bounds.left && geo.mascotAnchorX < btn.bounds.right
                 assertTrue("Toolbar icon ${btn.id} overlapped mascot at pos=$pos", !overlaps)

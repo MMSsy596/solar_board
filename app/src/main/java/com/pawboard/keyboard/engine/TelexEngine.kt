@@ -12,13 +12,22 @@ package com.pawboard.keyboard.engine
  */
 class TelexEngine {
     private val buffer = StringBuilder()
+    private val rawBuffer = StringBuilder()
     private var lastWasStandaloneW: Boolean = false
+    private var bypassActive: Boolean = false
     /**
      * Matches Laban Key & Gboard Vietnamese default:
      *  - false (default, "Kiểu cũ"): hòa, xóa, khỏe, thủy, tùy (and hoàn, hoặc, huỳnh with trailing consonant)
      *  - true ("Kiểu mới"): hoà, xoá, khoẻ, thuỷ, tuỳ
      */
     var modernTonePlacement: Boolean = false
+
+    /**
+     * When enabled (default: true), automatically stops adding Vietnamese diacritics/tones
+     * and restores the exact raw letters as soon as the composing word ceases to match a
+     * valid Vietnamese syllable prefix (e.g., "hello", "wifi", "code", "work", "solar", "fast").
+     */
+    var stopDiacriticsForNonVietnamese: Boolean = true
 
     val composingText: String
         get() = buffer.toString()
@@ -28,32 +37,72 @@ class TelexEngine {
 
     fun reset() {
         buffer.clear()
+        rawBuffer.clear()
         lastWasStandaloneW = false
+        bypassActive = false
     }
 
     fun restoreComposing(text: String) {
         buffer.clear()
         buffer.append(text)
+        rawBuffer.clear()
+        rawBuffer.append(text)
         lastWasStandaloneW = false
+        bypassActive = stopDiacriticsForNonVietnamese && text.isNotEmpty() && !isValidVietnamesePrefix(text)
     }
 
     fun backspace(): Boolean {
         if (buffer.isEmpty()) return false
         buffer.deleteCharAt(buffer.length - 1)
+        if (rawBuffer.isNotEmpty()) rawBuffer.deleteCharAt(rawBuffer.length - 1)
         lastWasStandaloneW = false
+        if (buffer.isEmpty()) {
+            rawBuffer.clear()
+            bypassActive = false
+        }
         return true
     }
 
     fun processChar(rawChar: Char): String {
+        rawBuffer.append(rawChar)
+        val rawNow = rawBuffer.toString()
+
+        if (stopDiacriticsForNonVietnamese && bypassActive) {
+            buffer.append(rawChar)
+            return buffer.toString()
+        }
+
         val current = buffer.toString()
         val lower = rawChar.lowercaseChar()
-        val updated = if (lower == 'w' && lastWasStandaloneW && current.equals("ư", ignoreCase = true)) {
+        val isStandaloneWUndo = lower == 'w' && lastWasStandaloneW && current.equals("ư", ignoreCase = true)
+        val updated = if (isStandaloneWUndo) {
             lastWasStandaloneW = false
             applyCase('w', current[0].isUpperCase()).toString()
         } else {
             lastWasStandaloneW = current.isEmpty() && lower == 'w'
             applyTelex(current, rawChar, modernTonePlacement)
         }
+
+        if (stopDiacriticsForNonVietnamese) {
+            val wasExplicitUndo = isStandaloneWUndo || isExplicitTelexUndo(current, rawChar, updated)
+            if (!wasExplicitUndo && !isValidVietnamesePrefix(updated)) {
+                bypassActive = true
+                // Preserve literal blocked trailing 'w' (e.g., "chuwaw" -> "chưaw", "quw" -> "quw")
+                // so a single Backspace restores the valid Vietnamese word before it.
+                val keepLiteralW = lower == 'w' &&
+                    updated.length == current.length + 1 &&
+                    updated.startsWith(current) &&
+                    updated.last().lowercaseChar() == 'w'
+                buffer.clear()
+                if (keepLiteralW) {
+                    buffer.append(updated)
+                    return updated
+                }
+                buffer.append(rawNow)
+                return rawNow
+            }
+        }
+
         buffer.clear()
         buffer.append(updated)
         return updated
@@ -93,6 +142,124 @@ class TelexEngine {
 
         private val CIRCUMFLEX_OR_BREVE = setOf('ă', 'â', 'ê', 'ô', 'ơ', 'ư')
         private val STANDALONE_W_CONSONANTS = setOf('b', 'c', 'd', 'đ', 'g', 'h', 'k', 'l', 'm', 'n', 'p', 'r', 's', 't', 'v', 'x')
+
+        private val VALID_ONSETS = setOf(
+            "", "b", "c", "ch", "d", "đ", "g", "gh", "gi", "h", "k", "kh", "l", "m", "n",
+            "ng", "ngh", "nh", "p", "ph", "qu", "r", "s", "t", "th", "tr", "v", "x"
+        )
+        private val VALID_CONSONANT_PREFIXES = setOf(
+            "q", "b", "c", "ch", "d", "đ", "g", "gh", "gi", "h", "k", "kh", "l", "m", "n",
+            "ng", "ngh", "nh", "p", "ph", "qu", "r", "s", "t", "th", "tr", "v", "x"
+        )
+        private val VALID_CODA_SET = setOf("", "c", "ch", "m", "n", "ng", "nh", "p", "t")
+        private val OPEN_OR_CLOSED_VOWELS = setOf(
+            "a", "ă", "â", "e", "ê", "i", "o", "ô", "ơ", "u", "ư", "y",
+            "ie", "iê", "ye", "yê",
+            "oa", "oă", "oe",
+            "ua", "uă", "uâ", "ue", "uê", "uo", "uô", "ưo", "ươ",
+            "uy", "uye", "uyê"
+        )
+        private val OPEN_ONLY_VOWELS = setOf(
+            "ai", "ao", "au", "ay", "âu", "ây",
+            "eo", "êu",
+            "ia", "iu",
+            "oi", "ôi", "ơi",
+            "ui",
+            "ưa", "ưi", "ưu",
+            "iêu", "yêu", "ieu", "yeu",
+            "oai", "oao", "oay", "oeo",
+            "uai", "uay", "uây", "uoi", "uôi", "uyu",
+            "ưoi", "ươi", "ưou", "ươu"
+        )
+
+        /**
+         * Returns true if [word] is a valid Vietnamese syllable or an in-progress
+         * typing prefix of one (supporting out-of-order Telex like "tieeng", "thuowng",
+         * "cana", "khongo", "vietej").
+         */
+        fun isValidVietnamesePrefix(word: String): Boolean {
+            if (word.isEmpty()) return true
+            val stripped = stripTonesLower(word)
+            val firstVowelIdx = stripped.indexOfFirst { isVowel(it) }
+            if (firstVowelIdx < 0) {
+                return stripped in VALID_CONSONANT_PREFIXES
+            }
+            if (stripped.startsWith("qu")) {
+                return stripped.length == 2 || matchesRhymePrefix(stripped.substring(2))
+            }
+            if (stripped.startsWith("gi")) {
+                if (stripped.length == 2) return true
+                if (matchesRhymePrefix(stripped.substring(2))) return true
+                return matchesRhymePrefix(stripped.substring(1))
+            }
+            val onset = stripped.substring(0, firstVowelIdx)
+            if (onset !in VALID_ONSETS) return false
+            return matchesRhymePrefix(stripped.substring(firstVowelIdx))
+        }
+
+        private fun matchesRhymePrefix(rhyme: String): Boolean {
+            if (rhyme.isEmpty()) return true
+            var vowelEnd = 0
+            while (vowelEnd < rhyme.length && isVowel(rhyme[vowelEnd])) {
+                vowelEnd++
+            }
+            if (vowelEnd == 0) return false
+            val vowels = rhyme.substring(0, vowelEnd)
+            val coda = rhyme.substring(vowelEnd)
+            if (coda !in VALID_CODA_SET) return false
+            return vowels in OPEN_OR_CLOSED_VOWELS || (coda.isEmpty() && vowels in OPEN_ONLY_VOWELS)
+        }
+
+        private fun stripTonesLower(word: String): String {
+            val sb = StringBuilder(word.length)
+            for (ch in word) {
+                val lower = ch.lowercaseChar()
+                val mapped = CHAR_TO_BASE_AND_TONE[lower]
+                sb.append(mapped?.first ?: lower)
+            }
+            return sb.toString()
+        }
+
+        private fun isExplicitTelexUndo(prev: String, input: Char, updated: String): Boolean {
+            if (prev.isEmpty()) return false
+            val lower = input.lowercaseChar()
+            // z tone removal (e.g., "bà" + "z" -> "ba")
+            if (lower == 'z' && updated.length == prev.length && findExistingTone(prev) != 0 && findExistingTone(updated) == 0) {
+                return true
+            }
+            if (updated.length != prev.length + 1 || updated.last().lowercaseChar() != lower) {
+                return false
+            }
+            // Tone double-key undo (e.g., "cá" + "s" -> "cas")
+            val requestedTone = TONE_KEYS[lower]
+            if (requestedTone != null && findExistingTone(prev) == requestedTone && findExistingTone(updated) == 0) {
+                return true
+            }
+            // dd -> d undo (e.g., "đi" + "d" -> "did", "đa" + "d" -> "dad")
+            if (lower == 'd' && prev.any { it.lowercaseChar() == 'đ' } &&
+                updated.count { it.lowercaseChar() == 'đ' } < prev.count { it.lowercaseChar() == 'đ' }
+            ) {
+                return true
+            }
+            // Circumflex undo (e.g., "â" + "a" -> "aa", "ê" + "e" -> "ee", "ô" + "o" -> "oo")
+            if (lower == 'a' || lower == 'e' || lower == 'o') {
+                val targetMod = when (lower) {
+                    'a' -> 'â'
+                    'e' -> 'ê'
+                    else -> 'ô'
+                }
+                if (prev.count { decompose(it).first == targetMod } > updated.count { decompose(it).first == targetMod }) {
+                    return true
+                }
+            }
+            // Horn/breve undo (e.g., "ư" + "w" -> "uw", "thươ" + "w" -> "thuow")
+            if (lower == 'w') {
+                val prevHorn = prev.count { val b = decompose(it).first; b == 'ă' || b == 'ơ' || b == 'ư' }
+                val nextHorn = updated.count { val b = decompose(it).first; b == 'ă' || b == 'ơ' || b == 'ư' }
+                if (nextHorn < prevHorn) return true
+            }
+            return false
+        }
 
         fun applyTelex(word: String, input: Char, modernTone: Boolean = false): String {
             val lower = input.lowercaseChar()

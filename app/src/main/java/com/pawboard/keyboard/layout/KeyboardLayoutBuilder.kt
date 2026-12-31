@@ -164,6 +164,7 @@ object KeyboardLayoutBuilder {
                 listOf(
                     ToolbarAction.THEMES,
                     ToolbarAction.MASCOTS,
+                    ToolbarAction.UNDO,
                     ToolbarAction.CLIPBOARD,
                     ToolbarAction.MEDIA,
                     ToolbarAction.TRANSLATE,
@@ -173,6 +174,7 @@ object KeyboardLayoutBuilder {
                 )
             } else {
                 listOf(
+                    ToolbarAction.UNDO,
                     ToolbarAction.CLIPBOARD,
                     ToolbarAction.MEDIA,
                     ToolbarAction.TRANSLATE,
@@ -194,7 +196,7 @@ object KeyboardLayoutBuilder {
                 val rightZoneW = (activeRightPx - padX - rightZoneStart).coerceAtLeast(0f)
                 val totalFreeW = (leftZoneW + rightZoneW).coerceAtLeast(1f)
 
-                val minBtn = if (layout.oneHandedMode == OneHandedMode.OFF) 30f * density else 28f * density
+                val minBtn = if (layout.oneHandedMode == OneHandedMode.OFF) 28f * density else 28f * density
                 val maxLeftCount = (leftZoneW / minBtn).toInt().coerceIn(0, actions.size)
                 val maxRightCount = (rightZoneW / minBtn).toInt().coerceIn(0, actions.size)
 

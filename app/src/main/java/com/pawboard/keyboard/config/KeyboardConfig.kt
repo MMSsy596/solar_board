@@ -146,6 +146,7 @@ data class TypingConfig(
     val doubleSpacePeriod: Boolean = true,
     val captureClipboardHistory: Boolean = true,
     val modernTonePlacement: Boolean = false,
+    val stopDiacriticsForNonVietnamese: Boolean = true,
     val glideTypingEnabled: Boolean = true
 )
 

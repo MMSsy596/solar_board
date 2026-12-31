@@ -1,7 +1,14 @@
 package com.pawboard.keyboard
 
+import com.pawboard.keyboard.config.ConfigJsonCodec
+import com.pawboard.keyboard.config.ConfigParseResult
+import com.pawboard.keyboard.config.InputMode
+import com.pawboard.keyboard.config.KeyboardConfig
+import com.pawboard.keyboard.config.TypingConfig
+import com.pawboard.keyboard.engine.InputComposer
 import com.pawboard.keyboard.engine.TelexEngine
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -148,5 +155,97 @@ class VietnameseTelexTest {
         modern.reset()
         "thuyr".forEach { modern.processChar(it) }
         assertEquals("thuỷ", modern.composingText)
+    }
+
+    @Test
+    fun stopsDiacriticsForNonVietnameseWordsByDefaultAndPreservesCase() {
+        val nonViWords = listOf(
+            "hello", "Hello", "HELLO", "wifi", "WiFi", "code", "work", "word", "world",
+            "web", "what", "when", "with", "window", "solar", "SolarBoard", "pawboard",
+            "server", "error", "sorry", "messenger", "fast", "from", "for", "fix", "file",
+            "just", "java", "json", "zero", "zoom", "zalo", "start", "stop", "space", "sleep",
+            "class", "click", "close", "google", "github", "GitHub", "gitlab", "android",
+            "kotlin", "good", "cool", "look", "book", "love", "like", "time", "name", "home",
+            "game", "email", "admin", "login", "debug", "update", "database", "news", "view",
+            "views", "main", "mail", "rain", "wait", "your", "point", "coin", "suit", "build",
+            "auto", "audio", "load", "road", "goal", "saigon", "vietnam", "iphone", "youtube",
+            "facebook", "tiktok", "discord", "telegram", "whatsapp", "instagram", "check"
+        )
+        val failures = mutableListOf<String>()
+        for (w in nonViWords) {
+            val actual = type(w)
+            if (actual != w) {
+                failures.add("'$w': actual='$actual'")
+            }
+        }
+        assertTrue("Non-Vietnamese words were corrupted:\n${failures.joinToString("\n")}", failures.isEmpty())
+
+        // Out-of-order Vietnamese with ua+coda+a still works
+        assertEquals("tuấn", type("tuanas"))
+        assertEquals("luận", type("luanaj"))
+        assertEquals("xuân", type("xuana"))
+        assertEquals("luật", type("luataj"))
+    }
+
+    @Test
+    fun nonVietnameseGuardCanBeDisabledAndReEnablesOnNewWord() {
+        // Guard ON (default) keeps "work" raw, then after Space/reset Vietnamese works normally
+        val composer = InputComposer(InputMode.VI_TELEX)
+        assertTrue(composer.stopDiacriticsForNonVietnamese)
+        "work".forEach { composer.processTextKey(it.toString()) }
+        assertEquals("work", composer.composingText)
+        assertEquals("work ", composer.processSpace().commitText)
+        "vieetj".forEach { composer.processTextKey(it.toString()) }
+        assertEquals("việt", composer.composingText)
+
+        // Backspace to empty clears bypass state
+        composer.reset()
+        "f".forEach { composer.processTextKey(it.toString()) }
+        composer.processBackspace()
+        "hoaf".forEach { composer.processTextKey(it.toString()) }
+        assertEquals("hòa", composer.composingText)
+
+        // Backspace inside a non-Vietnamese word stays bypassed (doesn't flip "good" -> "gô")
+        composer.reset()
+        "good".forEach { composer.processTextKey(it.toString()) }
+        assertEquals("good", composer.composingText)
+        composer.processBackspace()
+        assertEquals("goo", composer.composingText)
+
+        // restoreComposing respects validity
+        val telex = TelexEngine()
+        telex.restoreComposing("hello")
+        assertEquals("hellos", telex.processChar('s'))
+        telex.restoreComposing("â")
+        assertEquals("ấ", telex.processChar('s'))
+
+        // Guard OFF applies raw Telex unconditionally
+        val rawTelex = TelexEngine().apply { stopDiacriticsForNonVietnamese = false }
+        "work".forEach { rawTelex.processChar(it) }
+        assertEquals("ửok", rawTelex.composingText)
+        rawTelex.reset()
+        "good".forEach { rawTelex.processChar(it) }
+        assertEquals("gôd", rawTelex.composingText)
+        rawTelex.reset()
+        "fast".forEach { rawTelex.processChar(it) }
+        assertEquals("fát", rawTelex.composingText)
+    }
+
+    @Test
+    fun configDefaultsAndJsonCodecPersistNonVietnameseGuard() {
+        assertTrue(TypingConfig().stopDiacriticsForNonVietnamese)
+
+        // Legacy JSON missing the new field defaults cleanly to true with zero warnings
+        val legacy = ConfigJsonCodec.decode("""{"schemaVersion":1,"typing":{"modernTonePlacement":true}}""")
+        val legacyOk = legacy as ConfigParseResult.Success
+        assertTrue(legacyOk.warnings.isEmpty())
+        assertTrue(legacyOk.config.typing.stopDiacriticsForNonVietnamese)
+        assertTrue(legacyOk.config.typing.modernTonePlacement)
+
+        // Explicit false round-trips properly
+        val disabled = KeyboardConfig(typing = TypingConfig(stopDiacriticsForNonVietnamese = false))
+        val encoded = ConfigJsonCodec.encode(disabled, pretty = false)
+        val decoded = ConfigJsonCodec.decode(encoded) as ConfigParseResult.Success
+        assertFalse(decoded.config.typing.stopDiacriticsForNonVietnamese)
     }
 }
