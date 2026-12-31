@@ -86,6 +86,7 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
     private var activeTab: StudioTab = StudioTab.PRESETS
     private lateinit var previewComposer: InputComposer
     private var lastComposingLen = 0
+    private var internalPreviewEdit = false
     private var isCheckingUpdate = false
     private var isDownloadingUpdate = false
     private var promptedVersionInSession = -1L
@@ -326,7 +327,18 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
         header.addView(btnRow)
         root.addView(header)
 
-        testInput = EditText(this).apply {
+        testInput = object : EditText(this) {
+            override fun onSelectionChanged(selStart: Int, selEnd: Int) {
+                super.onSelectionChanged(selStart, selEnd)
+                if (!internalPreviewEdit && ::previewComposer.isInitialized && (previewComposer.isComposing || lastComposingLen > 0)) {
+                    previewComposer.reset()
+                    lastComposingLen = 0
+                    if (::previewKeyboard.isInitialized) {
+                        previewKeyboard.setComposingState("", emptyList())
+                    }
+                }
+            }
+        }.apply {
             hint = getString(R.string.studio_test_hint)
             textSize = 14f
             setBackgroundColor(Color.WHITE)
@@ -620,6 +632,9 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)).apply { bottomMargin = dp(8) })
 
         addSectionTitle("Thông minh & Cử chỉ")
+        addSwitch("Tự viết hoa đầu câu (Auto-capitalize)", t.autoCapitalize) { v ->
+            commitConfig(config.copy(typing = config.typing.copy(autoCapitalize = v)))
+        }
         addSwitch("Bỏ dấu kiểu mới (hoà, khoẻ, thuỷ — tắt = kiểu cũ Gboard/Laban)", t.modernTonePlacement) { v ->
             previewComposer.modernTonePlacement = v
             commitConfig(config.copy(typing = config.typing.copy(modernTonePlacement = v)))
@@ -999,53 +1014,68 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
     override fun onTextKey(text: String) = applyPreviewAction(previewComposer.processTextKey(text))
     override fun onSpace() = applyPreviewAction(previewComposer.processSpace())
     override fun onBackspace(isRepeat: Boolean) {
-        val action = previewComposer.processBackspace()
-        if (action.deleteSurrounding) {
-            lastComposingLen = 0
-            val editable = testInput.text
-            val pos = testInput.selectionStart.coerceIn(0, editable.length)
-            val end = testInput.selectionEnd.coerceIn(pos, editable.length)
-            if (end > pos) {
-                editable.delete(pos, end)
-                previewKeyboard.setComposingState("", emptyList())
-            } else if (pos > 0) {
-                editable.delete(pos - 1, pos)
-                val before = editable.subSequence(0, (pos - 1).coerceAtLeast(0)).toString()
-                val recompose = if (previewComposer.mode == InputMode.VI_TELEX) {
-                    com.pawboard.keyboard.ime.PawBoardService.extractTrailingComposingWord(before)
-                } else ""
-                if (recompose.isNotEmpty()) {
-                    val restored = previewComposer.restoreComposingWord(recompose)
-                    lastComposingLen = restored.composingText.length
-                    previewKeyboard.setComposingState(restored.previewLabel.ifEmpty { restored.composingText }, restored.candidates)
+        internalPreviewEdit = true
+        try {
+            val action = previewComposer.processBackspace()
+            if (action.deleteSurrounding) {
+                lastComposingLen = 0
+                val editable = testInput.text
+                val pos = testInput.selectionStart.coerceIn(0, editable.length)
+                val end = testInput.selectionEnd.coerceIn(pos, editable.length)
+                if (end > pos) {
+                    editable.delete(pos, end)
+                    previewKeyboard.setComposingState("", emptyList())
+                } else if (pos > 0) {
+                    editable.delete(pos - 1, pos)
+                    val before = editable.subSequence(0, (pos - 1).coerceAtLeast(0)).toString()
+                    val recompose = if (previewComposer.mode == InputMode.VI_TELEX) {
+                        com.pawboard.keyboard.ime.PawBoardService.extractTrailingComposingWord(before)
+                    } else ""
+                    if (recompose.isNotEmpty()) {
+                        val restored = previewComposer.restoreComposingWord(recompose)
+                        lastComposingLen = restored.composingText.length
+                        previewKeyboard.setComposingState(restored.previewLabel.ifEmpty { restored.composingText }, restored.candidates)
+                    } else {
+                        previewKeyboard.setComposingState("", emptyList())
+                    }
                 } else {
                     previewKeyboard.setComposingState("", emptyList())
                 }
             } else {
-                previewKeyboard.setComposingState("", emptyList())
+                applyPreviewAction(action)
             }
-        } else {
-            applyPreviewAction(action)
+        } finally {
+            internalPreviewEdit = false
         }
     }
     override fun onDeleteWord() {
-        if (previewComposer.isComposing) {
-            previewComposer.reset()
-            applyPreviewAction(InputComposer.OutputAction())
-            return
+        internalPreviewEdit = true
+        try {
+            if (previewComposer.isComposing) {
+                previewComposer.reset()
+                applyPreviewAction(InputComposer.OutputAction())
+                return
+            }
+            val editable = testInput.text
+            var end = testInput.selectionStart.coerceIn(0, editable.length)
+            var start = end
+            while (start > 0 && editable[start - 1].isWhitespace()) start--
+            while (start > 0 && !editable[start - 1].isWhitespace()) start--
+            if (end > start) editable.delete(start, end)
+        } finally {
+            internalPreviewEdit = false
         }
-        val editable = testInput.text
-        var end = testInput.selectionStart.coerceIn(0, editable.length)
-        var start = end
-        while (start > 0 && editable[start - 1].isWhitespace()) start--
-        while (start > 0 && !editable[start - 1].isWhitespace()) start--
-        if (end > start) editable.delete(start, end)
     }
     override fun onEnter() {
-        applyPreviewAction(previewComposer.processEnter())
-        val pos = testInput.selectionStart.coerceIn(0, testInput.text.length)
-        testInput.text.insert(pos, "\n")
-        previewKeyboard.setComposingState("", emptyList())
+        internalPreviewEdit = true
+        try {
+            applyPreviewAction(previewComposer.processEnter())
+            val pos = testInput.selectionStart.coerceIn(0, testInput.text.length)
+            testInput.text.insert(pos, "\n")
+            previewKeyboard.setComposingState("", emptyList())
+        } finally {
+            internalPreviewEdit = false
+        }
     }
     override fun onCandidateSelected(candidate: String) = applyPreviewAction(previewComposer.selectCandidate(candidate))
     override fun onLanguageSwitched(nextMode: InputMode) {
@@ -1076,12 +1106,19 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
         applyPreviewAction(InputComposer.OutputAction(commitText = flushed + kaomoji))
     }
     override fun onCursorMove(delta: Int) {
-        if (previewComposer.isComposing) {
-            val flushed = previewComposer.flush(learn = false)
-            applyPreviewAction(InputComposer.OutputAction(commitText = flushed))
+        internalPreviewEdit = true
+        try {
+            if (previewComposer.isComposing) {
+                val flushed = previewComposer.flush(learn = false)
+                applyPreviewAction(InputComposer.OutputAction(commitText = flushed))
+            }
+            lastComposingLen = 0
+            val pos = (testInput.selectionStart + delta).coerceIn(0, testInput.text.length)
+            testInput.setSelection(pos)
+            previewKeyboard.setComposingState("", emptyList())
+        } finally {
+            internalPreviewEdit = false
         }
-        val pos = (testInput.selectionStart + delta).coerceIn(0, testInput.text.length)
-        testInput.setSelection(pos)
     }
     override fun onRequestClipboardRefresh() = pushPreviewData()
     override fun onPasteTextClip(text: String) {
@@ -1126,23 +1163,28 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
     }
 
     private fun applyPreviewAction(action: InputComposer.OutputAction) {
-        val editable = testInput.text
-        var pos = testInput.selectionStart.coerceIn(0, editable.length)
-        if (lastComposingLen > 0) {
-            val start = (pos - lastComposingLen).coerceAtLeast(0)
-            editable.delete(start, pos)
-            pos = start
-            lastComposingLen = 0
+        internalPreviewEdit = true
+        try {
+            val editable = testInput.text
+            var pos = testInput.selectionStart.coerceIn(0, editable.length)
+            if (lastComposingLen > 0) {
+                val start = (pos - lastComposingLen).coerceAtLeast(0)
+                editable.delete(start, pos)
+                pos = start
+                lastComposingLen = 0
+            }
+            if (action.commitText.isNotEmpty()) {
+                editable.insert(pos, action.commitText)
+                pos += action.commitText.length
+            }
+            if (action.composingText.isNotEmpty()) {
+                editable.insert(pos, action.composingText)
+                lastComposingLen = action.composingText.length
+            }
+            previewKeyboard.setComposingState(action.previewLabel.ifEmpty { action.composingText }, action.candidates)
+        } finally {
+            internalPreviewEdit = false
         }
-        if (action.commitText.isNotEmpty()) {
-            editable.insert(pos, action.commitText)
-            pos += action.commitText.length
-        }
-        if (action.composingText.isNotEmpty()) {
-            editable.insert(pos, action.composingText)
-            lastComposingLen = action.composingText.length
-        }
-        previewKeyboard.setComposingState(action.previewLabel.ifEmpty { action.composingText }, action.candidates)
     }
 
     // ---- UI helpers ----

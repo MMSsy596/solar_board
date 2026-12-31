@@ -3,7 +3,8 @@ package com.pawboard.keyboard.layout
 enum class KeyboardPage {
     ALPHA,
     SYMBOLS_1,
-    SYMBOLS_2
+    SYMBOLS_2,
+    NUMBER_PAD
 }
 
 enum class KeyType {

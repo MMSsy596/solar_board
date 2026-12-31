@@ -143,4 +143,83 @@ class TypingScenariosTest {
         assertNotNull("Gap between Q and W should snap to nearest key", hit)
         assertTrue(hit!!.spec.id == "ch_q" || hit.spec.id == "ch_w")
     }
+
+    @Test
+    fun chineseJianpinAndHybridPinyinAbbreviationsWork() {
+        val py = com.pawboard.keyboard.engine.PinyinEngine()
+        fun cands(input: String): List<String> {
+            py.reset()
+            input.forEach { py.processChar(it) }
+            return py.candidates()
+        }
+        assertTrue("nh -> 你好", cands("nh").contains("你好"))
+        assertTrue("nhm -> 你好吗", cands("nhm").contains("你好吗"))
+        assertTrue("nhao -> 你好", cands("nhao").contains("你好"))
+        assertTrue("ni'h -> 你好", cands("ni'h").contains("你好"))
+        assertTrue("xi'an -> 西安", cands("xi'an").contains("西安"))
+        assertTrue("xx -> 谢谢", cands("xx").contains("谢谢"))
+        assertTrue("dbq -> 对不起", cands("dbq").contains("对不起"))
+        assertTrue("mgx -> 没关系", cands("mgx").contains("没关系"))
+        assertTrue("bkq -> 不客气", cands("bkq").contains("不客气"))
+        assertTrue("wsm -> 为什么", cands("wsm").contains("为什么"))
+        assertTrue("wxn -> 我想你", cands("wxn").contains("我想你"))
+        assertTrue("wan -> 我爱你", cands("wan").contains("我爱你"))
+        assertTrue("hjbj -> 好久不见", cands("hjbj").contains("好久不见"))
+        assertTrue("heshui -> 喝水", cands("heshui").contains("喝水"))
+        assertTrue("jt -> 今天", cands("jt").contains("今天"))
+        assertTrue("mt -> 明天", cands("mt").contains("明天"))
+        // Single-char initial candidates also appear alongside phrases (Gboard style!)
+        assertTrue("nh includes single char 你", cands("nh").contains("你"))
+        assertTrue("nh includes single char 那", cands("nh").contains("那"))
+    }
+
+    @Test
+    fun chineseIncrementalSelectionKeepsRemainingBufferLikeGboard() {
+        val c = InputComposer(InputMode.ZH_PINYIN)
+        "nh".forEach { c.processTextKey(it.toString()) }
+        assertTrue(c.currentCandidates().contains("你好"))
+        assertTrue(c.currentCandidates().contains("你"))
+
+        // Pick single char "你" (consumes only "n", keeps "h" composing!)
+        val step1 = c.selectCandidate("你")
+        assertEquals("你", step1.commitText)
+        assertEquals("h", step1.composingText)
+        assertTrue(c.isComposing)
+        assertTrue("Remaining 'h' should offer 好", step1.candidates.contains("好"))
+
+        // Pick single char "好" (consumes "h", finishes composing & shows next-word suggestions!)
+        val step2 = c.selectCandidate("好")
+        assertEquals("好", step2.commitText)
+        assertEquals("", step2.composingText)
+        assertFalse(c.isComposing)
+        assertTrue("After 好 should predict next words", step2.candidates.isNotEmpty())
+
+        // Also works on full Pinyin "nihao": pick "你" -> leaves "hao"
+        "nihao".forEach { c.processTextKey(it.toString()) }
+        val fullStep1 = c.selectCandidate("你")
+        assertEquals("你", fullStep1.commitText)
+        assertEquals("hao", fullStep1.composingText)
+        assertTrue(fullStep1.candidates.contains("好"))
+    }
+
+    @Test
+    fun numberPadPageHasDedicatedLargeDigitsAndNoAlphaRow() {
+        val geo = KeyboardLayoutBuilder.build(
+            widthPx = 1080f,
+            density = 3f,
+            layout = KeyboardConfig().layout,
+            mascot = MascotConfig(),
+            page = KeyboardPage.NUMBER_PAD,
+            shifted = false,
+            inputMode = InputMode.VI_TELEX
+        )
+        val ids = geo.keys.map { it.spec.id }.toSet()
+        for (d in 0..9) {
+            assertTrue("Missing np_$d", ids.contains("np_$d"))
+        }
+        assertTrue(ids.contains("backspace"))
+        assertTrue(ids.contains("enter"))
+        assertTrue(ids.contains("np_abc"))
+        assertFalse(ids.contains("ch_q"))
+    }
 }

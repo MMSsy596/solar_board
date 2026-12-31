@@ -264,6 +264,32 @@ object KeyboardLayoutBuilder {
                 })
                 rows.add(buildBottomRow(modeKey = KeySpec("abc", "ABC", type = KeyType.MODE_ALPHA, weight = 1.55f, isModifier = true), inputMode = inputMode, showLanguageKey = showLanguageKey, enterLabel = enterLabel))
             }
+            KeyboardPage.NUMBER_PAD -> {
+                rows.add(listOf(
+                    KeySpec("np_1", "1", "1", weight = 1.2f),
+                    KeySpec("np_2", "2", "2", weight = 1.2f),
+                    KeySpec("np_3", "3", "3", weight = 1.2f),
+                    KeySpec("np_minus", "-", "-", weight = 1.0f, isModifier = true)
+                ))
+                rows.add(listOf(
+                    KeySpec("np_4", "4", "4", weight = 1.2f),
+                    KeySpec("np_5", "5", "5", weight = 1.2f),
+                    KeySpec("np_6", "6", "6", weight = 1.2f),
+                    KeySpec("np_plus", "+", "+", weight = 1.0f, isModifier = true)
+                ))
+                rows.add(listOf(
+                    KeySpec("np_7", "7", "7", weight = 1.2f),
+                    KeySpec("np_8", "8", "8", weight = 1.2f),
+                    KeySpec("np_9", "9", "9", weight = 1.2f),
+                    KeySpec("backspace", "⌫", type = KeyType.BACKSPACE, weight = 1.0f, isModifier = true)
+                ))
+                rows.add(listOf(
+                    KeySpec("np_abc", "ABC", type = KeyType.MODE_ALPHA, weight = 1.2f, isModifier = true),
+                    KeySpec("np_0", "0", "0", weight = 1.2f),
+                    KeySpec("np_dot", ".", ".", weight = 1.2f),
+                    KeySpec("enter", enterLabel, "\n", type = KeyType.ENTER, weight = 1.0f, isAccent = true)
+                ))
+            }
         }
         return rows
     }

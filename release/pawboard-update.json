@@ -1,8 +1,8 @@
 {
-  "versionCode": 15,
-  "versionName": "0.5.5",
+  "versionCode": 16,
+  "versionName": "0.5.6",
   "apkUrl": "https://drive.usercontent.google.com/download?id=1QMrEem5C72ElL4BZdgsxQkgrsN2SVHCn&export=download&confirm=t",
-  "sha256": "e6ff25cd2afebcdf1e4b608060002ed9ce0db38971eea3c5f69e2d9d9a9ae865",
-  "sizeBytes": 6699382,
-  "changelog": "Giữ nguyên tab chọn pet khi đổi linh vật hoặc bật/tắt pet (không tự đóng về bàn phím, dễ xem & chọn thử nhiều pet liên tục); giữ nguyên toàn bộ nâng cấp bộ gõ v0.5.4."
+  "sha256": "9fa17bd442d1398ee3285ae44b500c04d66a8368f3f46d097165e5f462c04a82",
+  "sizeBytes": 6879239,
+  "changelog": "Bản vá lớn (4 mục): (1) Sửa triệt để lỗi mất toàn bộ chữ khi kéo con trỏ & gõ chèn (gọi finishComposingText khi rời vị trí composing, tôn trọng startOffset, đồng bộ cả ô gõ thử Studio); (2) Sửa tận gốc lỗi lặp từ cuối khi bấm Gửi (onEnter/onFinishInputView/onSpace/onEmoji/onPaste/onLanguageSwitched luôn force-sync & chỉ dùng finishComposingText tại chỗ thay vì commitText lặp chữ); (3) Nâng cấp tiếng Trung Pinyin kiểu Gboard — hỗ trợ chọn từng chữ từng phần (nh -> chọn 你 giữ lại h -> gợi ý 好/很/会), ~130 cụm đời sống, gợi ý theo chữ cái đầu, dự đoán từ kế tiếp & dấu phân âm (xi'an); (4) Bổ sung Auto-capitalize & bàn phím số chuyên dụng (NUMBER_PAD) cho ô số/SĐT; 60/60 test pass."
 }

@@ -178,6 +178,10 @@ class FullFeaturesTest {
         assertTrue(svc.shouldResetComposerOnSelection(5, 5, 5, -1, -1))
         // Cursor moved outside composing range
         assertTrue(svc.shouldResetComposerOnSelection(6, 2, 2, 4, 8))
+        // Cursor dragged inside composing word or active range selection -> reset so next key inserts safely!
+        assertTrue(svc.shouldResetComposerOnSelection(8, 4, 4, 4, 8))
+        assertTrue(svc.shouldResetComposerOnSelection(8, 6, 6, 4, 8))
+        assertTrue(svc.shouldResetComposerOnSelection(8, 4, 8, 4, 8))
         // Active valid composing stays intact
         assertEquals(false, svc.shouldResetComposerOnSelection(5, 6, 6, 3, 6))
         // Text before cursor no longer ends with stale word "dkdod"

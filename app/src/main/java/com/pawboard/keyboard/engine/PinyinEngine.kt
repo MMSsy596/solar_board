@@ -2,11 +2,20 @@ package com.pawboard.keyboard.engine
 
 /**
  * Lightweight offline Pinyin -> Hanzi / phrase composer.
- * Supports full-phrase matching, syllable-prefix matching, and raw Pinyin fallback.
- * Built-in dictionary focuses on everyday conversation words to stay compact & fast.
+ * Supports:
+ *  - Full Pinyin exact & prefix matching ("nihao" -> "你好", "ni" -> "你", "nih" -> "你好")
+ *  - Jianpin / abbreviated Pinyin ("nh" -> "你好", "xx" -> "谢谢", "dbq" -> "对不起", "wsm" -> "为什么")
+ *  - Hybrid partial Pinyin ("nhao" -> "你好", "ni'h" -> "你好", "xi'an" -> "西安")
+ *  - Multi-syllable greedy segmentation fallback
  */
 class PinyinEngine {
     private val buffer = StringBuilder()
+    private var lastCommitted: String = ""
+
+    data class CandidateItem(
+        val text: String,
+        val consumedLen: Int
+    )
 
     val composingText: String
         get() = buffer.toString()
@@ -16,6 +25,7 @@ class PinyinEngine {
 
     fun reset() {
         buffer.clear()
+        lastCommitted = ""
     }
 
     fun backspace(): Boolean {
@@ -29,44 +39,159 @@ class PinyinEngine {
         return buffer.toString()
     }
 
-    fun candidates(): List<String> {
+    /**
+     * Selects a candidate and consumes only the prefix it matches (Gboard incremental 逐字选词).
+     * Example: buffer = "nh", user picks "你" (len=1) -> commits "你", keeps "h" composing!
+     */
+    fun selectCandidate(candidate: String): Pair<String, Boolean> {
+        val consume = candidateItems()
+            .firstOrNull { it.text == candidate }
+            ?.consumedLen
+            ?.coerceIn(0, buffer.length)
+            ?: buffer.length
+        if (consume >= buffer.length) {
+            buffer.clear()
+        } else {
+            buffer.delete(0, consume)
+            while (buffer.isNotEmpty() && buffer[0] == '\'') {
+                buffer.deleteCharAt(0)
+            }
+        }
+        lastCommitted = candidate
+        return candidate to buffer.isNotEmpty()
+    }
+
+    fun nextWordSuggestions(): List<String> {
+        if (lastCommitted.isEmpty()) return emptyList()
+        return NEXT_WORD_MAP[lastCommitted]
+            ?: NEXT_WORD_MAP[lastCommitted.takeLast(1)]
+            ?: emptyList()
+    }
+
+    fun candidates(): List<String> = candidateItems().map { it.text }
+
+    fun candidateItems(): List<CandidateItem> {
         val raw = buffer.toString().lowercase()
         if (raw.isEmpty()) return emptyList()
-        val result = linkedSetOf<String>()
+        val clean = raw.replace("'", "")
+        if (clean.isEmpty()) return listOf(CandidateItem(raw, raw.length))
 
-        // 1. Exact phrase match
-        PHRASE_DICT[raw]?.forEach { result.add(it) }
+        val ranked = linkedMapOf<String, Int>()
+        fun add(text: String, consumed: Int) {
+            if (text.isEmpty() || ranked.containsKey(text)) return
+            ranked[text] = consumed.coerceIn(1, raw.length)
+        }
 
-        // 2. Exact syllable match
-        SYLLABLE_DICT[raw]?.forEach { result.add(it) }
+        // 1. Exact full Pinyin phrase match (e.g., "nihao" -> "你好")
+        PHRASE_DICT[clean]?.forEach { add(it, raw.length) }
 
-        // 3. Multi-syllable greedy segmentation (e.g., "nihao" -> "你" + "好")
-        val segmented = segmentToHanzi(raw)
+        // 2. Exact Jianpin / abbreviated Pinyin phrase match (e.g., "nh" -> "你好", "xx" -> "谢谢")
+        JIANPIN_DICT[clean]?.forEach { add(it, raw.length) }
+
+        // 3. Exact single syllable match (e.g., "ni" -> "你")
+        SYLLABLE_DICT[clean]?.forEach { add(it, raw.length) }
+
+        // 4. Multi-syllable segmentation (handles apostrophes like "xi'an" and full strings)
+        val segmented = if (raw.contains('\'')) {
+            segmentExplicit(raw)
+        } else {
+            segmentToHanzi(clean)
+        }
         if (segmented != null) {
-            result.add(segmented)
+            add(segmented, raw.length)
         }
 
-        // 4. Prefix matches for phrases (shows useful completions while typing)
-        if (raw.length >= 2) {
-            PHRASE_DICT.entries
-                .filter { it.key.startsWith(raw) && it.key != raw }
-                .take(4)
-                .forEach { entry -> entry.value.firstOrNull()?.let { result.add(it) } }
+        // 5. Hybrid partial/initial phrase matching (e.g., "nhao" -> "你好", "ni'h" -> "你好")
+        if (clean.length >= 2 && ranked.size < 10) {
+            val parts = if (raw.contains('\'')) raw.split('\'').filter { it.isNotEmpty() } else null
+            for (entry in PHRASE_ENTRIES) {
+                if (ranked.size >= 10) break
+                val matched = if (parts != null) {
+                    matchesSyllablePrefixes(parts, entry.syllables)
+                } else {
+                    entry.full.startsWith(clean) ||
+                        (entry.full != clean && matchesHybrid(clean, 0, entry.syllables, 0))
+                }
+                if (matched) {
+                    entry.hanzi.firstOrNull()?.let { add(it, raw.length) }
+                }
+            }
         }
 
-        // 5. Prefix matches for single syllables
-        if (result.size < 8) {
+        // 6. Jianpin prefix matches (e.g., "nh" also shows "你好吗", "wx" shows "我想你")
+        if (clean.length >= 2 && ranked.size < 11) {
+            for (entry in PHRASE_ENTRIES) {
+                if (ranked.size >= 11) break
+                if (entry.jianpin.startsWith(clean) && entry.jianpin != clean) {
+                    entry.hanzi.firstOrNull()?.let { add(it, raw.length) }
+                }
+            }
+        }
+
+        // 7. Leading single-syllable & initial-letter candidates so user can pick 1 char at a time!
+        if (raw.length >= 2 && !raw.startsWith('\'')) {
+            val maxLead = minOf(6, raw.length - 1)
+            for (len in maxLead downTo 1) {
+                val lead = raw.substring(0, len)
+                if (lead.contains('\'')) continue
+                SYLLABLE_DICT[lead]?.take(4)?.forEach { add(it, len) }
+            }
+        }
+        INITIAL_CHARS[raw[0]]?.forEach { ch ->
+            if (ranked.size < 14) {
+                add(ch, 1)
+            }
+        }
+
+        // 8. Prefix matches for single syllables
+        if (ranked.size < 14) {
             SYLLABLE_DICT.entries
-                .filter { it.key.startsWith(raw) && it.key != raw }
+                .filter { it.key.startsWith(clean) && it.key != clean }
                 .take(6)
-                .forEach { entry -> entry.value.firstOrNull()?.let { result.add(it) } }
+                .forEach { entry -> entry.value.firstOrNull()?.let { add(it, raw.length) } }
         }
 
-        // 6. Always keep raw text selectable at the end
-        if (result.isEmpty()) {
-            result.add(raw)
+        // 9. Always keep raw text selectable as fallback if nothing matched
+        if (ranked.isEmpty()) {
+            add(raw, raw.length)
         }
-        return result.take(12)
+        return ranked.entries.take(14).map { CandidateItem(it.key, it.value) }
+    }
+
+    private fun segmentExplicit(raw: String): String? {
+        val parts = raw.split('\'').filter { it.isNotEmpty() }
+        if (parts.size < 2) return null
+        val sb = StringBuilder()
+        for (p in parts) {
+            val cand = PHRASE_DICT[p]?.firstOrNull() ?: SYLLABLE_DICT[p]?.firstOrNull() ?: return null
+            sb.append(cand)
+        }
+        return sb.toString()
+    }
+
+    private fun matchesSyllablePrefixes(parts: List<String>, syllables: List<String>): Boolean {
+        if (parts.size > syllables.size) return false
+        for (i in parts.indices) {
+            if (!syllables[i].startsWith(parts[i])) return false
+        }
+        return true
+    }
+
+    /**
+     * Checks if [input] from [pos] matches [syllables] from [sylIdx] where each syllable
+     * can be typed either as its initial letter (Jianpin) or any non-empty prefix/full syllable.
+     */
+    private fun matchesHybrid(input: String, pos: Int, syllables: List<String>, sylIdx: Int): Boolean {
+        if (pos == input.length) return sylIdx >= 2 && sylIdx == syllables.size
+        if (sylIdx >= syllables.size) return false
+        val syl = syllables[sylIdx]
+        val maxLen = minOf(syl.length, input.length - pos)
+        for (len in maxLen downTo 1) {
+            if (syl.startsWith(input.substring(pos, pos + len))) {
+                if (matchesHybrid(input, pos + len, syllables, sylIdx + 1)) return true
+            }
+        }
+        return false
     }
 
     private fun segmentToHanzi(raw: String): String? {
@@ -94,53 +219,228 @@ class PinyinEngine {
         return if (count >= 2) sb.toString() else null
     }
 
+    private data class PhraseEntry(
+        val syllables: List<String>,
+        val full: String,
+        val jianpin: String,
+        val hanzi: List<String>
+    )
+
     companion object {
-        private val PHRASE_DICT: Map<String, List<String>> = mapOf(
-            "nihao" to listOf("你好", "拟好"),
-            "xiexie" to listOf("谢谢"),
-            "duibuqi" to listOf("对不起"),
-            "meiguanxi" to listOf("没关系"),
-            "zaijian" to listOf("再见"),
-            "zaoshanghao" to listOf("早上好"),
-            "wanshanghao" to listOf("晚上好"),
-            "wanan" to listOf("晚安"),
-            "woaini" to listOf("我爱你"),
-            "xihuan" to listOf("喜欢"),
-            "kaixin" to listOf("开心"),
-            "haode" to listOf("好的"),
-            "buhai" to listOf("不害"),
-            "weishenme" to listOf("为什么"),
-            "zenme" to listOf("怎么"),
-            "zhende" to listOf("真的"),
-            "shenme" to listOf("什么"),
-            "meiyou" to listOf("没有"),
-            "keyi" to listOf("可以"),
-            "zhidao" to listOf("知道"),
-            "jintian" to listOf("今天"),
-            "mingtian" to listOf("明天"),
-            "zuotian" to listOf("昨天"),
-            "xianzai" to listOf("现在"),
-            "shijian" to listOf("时间"),
-            "pengyou" to listOf("朋友"),
-            "jiaren" to listOf("家人"),
-            "zhongguo" to listOf("中国"),
-            "zhongwen" to listOf("中文"),
-            "yuenan" to listOf("越南"),
-            "yingwen" to listOf("英文"),
-            "riyu" to listOf("日语"),
-            "hanyu" to listOf("韩语"),
-            "xiaomao" to listOf("小猫", "🐱"),
-            "keai" to listOf("可爱"),
-            "haha" to listOf("哈哈", "哈哈哈"),
-            "baha" to listOf("巴哈"),
-            "chifan" to listOf("吃饭"),
-            "shuijiao" to listOf("睡觉"),
-            "heishui" to listOf("喝水"),
-            "jiayou" to listOf("加油"),
-            "dajia" to listOf("大家"),
-            "women" to listOf("我们"),
-            "nimen" to listOf("你们"),
-            "tamen" to listOf("他们")
+        private fun p(syllables: String, vararg hanzi: String): PhraseEntry {
+            val parts = syllables.split(' ')
+            val full = parts.joinToString("")
+            val jianpin = parts.joinToString("") { it.first().toString() }
+            return PhraseEntry(parts, full, jianpin, hanzi.toList())
+        }
+
+        private val PHRASE_ENTRIES: List<PhraseEntry> = listOf(
+            // Greetings & everyday chat
+            p("ni hao", "你好", "拟好"),
+            p("ni hao ma", "你好吗"),
+            p("xie xie", "谢谢"),
+            p("xie xie ni", "谢谢你"),
+            p("bu ke qi", "不客气"),
+            p("dui bu qi", "对不起"),
+            p("mei guan xi", "没关系"),
+            p("mei shi", "没事"),
+            p("zai jian", "再见"),
+            p("bai bai", "拜拜"),
+            p("zao shang hao", "早上好"),
+            p("wan shang hao", "晚上好"),
+            p("xia wu hao", "下午好"),
+            p("wan an", "晚安"),
+            p("hao jiu bu jian", "好久不见"),
+            p("huan ying", "欢迎"),
+            p("gong xi", "恭喜"),
+            p("sheng ri kuai le", "生日快乐"),
+            p("xin nian kuai le", "新年快乐"),
+            // Love & feelings
+            p("wo ai ni", "我爱你"),
+            p("wo xiang ni", "我想你"),
+            p("xi huan", "喜欢"),
+            p("xi huan ni", "喜欢你"),
+            p("kai xin", "开心"),
+            p("gao xing", "高兴"),
+            p("ke ai", "可爱"),
+            p("bao bao", "抱抱", "宝宝"),
+            p("qin qin", "亲亲"),
+            p("xin ku le", "辛苦了"),
+            p("xiang ni", "想你"),
+            p("ai ni", "爱你"),
+            // Pronouns & people
+            p("wo men", "我们"),
+            p("ni men", "你们"),
+            p("ta men", "他们"),
+            p("da jia", "大家"),
+            p("peng you", "朋友"),
+            p("jia ren", "家人"),
+            p("lao shi", "老师"),
+            p("tong xue", "同学"),
+            p("ba ba", "爸爸"),
+            p("ma ma", "妈妈"),
+            p("ge ge", "哥哥"),
+            p("jie jie", "姐姐"),
+            p("di di", "弟弟"),
+            p("mei mei", "妹妹"),
+            p("nan peng you", "男朋友"),
+            p("nv peng you", "女朋友"),
+            // Common questions & replies
+            p("hao de", "好的"),
+            p("hao le", "好了"),
+            p("bu hao", "不好"),
+            p("ke yi", "可以"),
+            p("bu ke yi", "不可以"),
+            p("xing ba", "行吧"),
+            p("wei shen me", "为什么"),
+            p("zen me", "怎么"),
+            p("zen me le", "怎么了"),
+            p("zen me yang", "怎么样"),
+            p("zhen de", "真的"),
+            p("zhen de ma", "真的吗"),
+            p("shen me", "什么"),
+            p("gan ma", "干嘛"),
+            p("mei you", "没有"),
+            p("zhi dao", "知道"),
+            p("bu zhi dao", "不知道"),
+            p("ming bai", "明白"),
+            p("que ding", "确定"),
+            p("dang ran", "当然"),
+            p("ying gai", "应该"),
+            p("kuai dian", "快点"),
+            p("kuai lai", "快来"),
+            p("deng yi xia", "等一下"),
+            p("yi hui er", "一会儿"),
+            p("bu cuo", "不错"),
+            p("tai hao le", "太好了"),
+            p("suan le", "算了"),
+            p("mei wen ti", "没问题"),
+            p("wen ti", "问题"),
+            p("zhu yi", "注意"),
+            p("xiao xin", "小心"),
+            p("jia you", "加油"),
+            p("hen hao", "很好"),
+            p("fa xiao xi", "发消息"),
+            // Time
+            p("jin tian", "今天"),
+            p("ming tian", "明天"),
+            p("zuo tian", "昨天"),
+            p("xian zai", "现在"),
+            p("shi jian", "时间"),
+            p("ma shang", "马上"),
+            p("gang cai", "刚才"),
+            p("yi hou", "以后"),
+            p("yi qian", "以前"),
+            p("zao dian", "早点"),
+            p("wan dian", "晚点"),
+            p("mei tian", "每天"),
+            p("zhou mo", "周末"),
+            // Daily life
+            p("chi fan", "吃饭"),
+            p("chi fan le ma", "吃饭了吗"),
+            p("he shui", "喝水"),
+            p("shui jiao", "睡觉"),
+            p("qi chuang", "起床"),
+            p("shang ban", "上班"),
+            p("xia ban", "下班"),
+            p("shang ke", "上课"),
+            p("xia ke", "下课"),
+            p("hui jia", "回家"),
+            p("chu qu", "出去"),
+            p("chu lai", "出来"),
+            p("mai dong xi", "买东西"),
+            p("kan dian ying", "看电影"),
+            p("ting yin yue", "听音乐"),
+            p("da dian hua", "打电话"),
+            p("na li", "哪里"),
+            p("zhe li", "这里"),
+            p("na er", "那儿"),
+            p("nai cha", "奶茶"),
+            p("ka fei", "咖啡"),
+            p("shou ji", "手机"),
+            p("dian nao", "电脑"),
+            p("zhao pian", "照片"),
+            p("jie tu", "截图"),
+            p("geng xin", "更新"),
+            p("xiao mao", "小猫", "🐱"),
+            p("xiao gou", "小狗", "🐶"),
+            // Languages & places
+            p("zhong guo", "中国"),
+            p("zhong wen", "中文"),
+            p("yue nan", "越南"),
+            p("yue nan yu", "越南语"),
+            p("ying wen", "英文"),
+            p("ri yu", "日语"),
+            p("han yu", "韩语"),
+            p("xi an", "西安"),
+            p("bei jing", "北京"),
+            p("shang hai", "上海"),
+            p("ha nei", "河内"),
+            p("ha ha", "哈哈", "哈哈哈"),
+            p("he he", "呵呵"),
+            p("xi xi", "嘻嘻")
+        )
+
+        private val PHRASE_DICT: Map<String, List<String>> = buildMap<String, MutableList<String>> {
+            for (e in PHRASE_ENTRIES) {
+                getOrPut(e.full) { mutableListOf() }.addAll(e.hanzi)
+            }
+        }
+
+        private val JIANPIN_DICT: Map<String, List<String>> = buildMap<String, MutableList<String>> {
+            for (e in PHRASE_ENTRIES) {
+                getOrPut(e.jianpin) { mutableListOf() }.addAll(e.hanzi.take(1))
+            }
+        }
+
+        private val INITIAL_CHARS: Map<Char, List<String>> = mapOf(
+            'a' to listOf("啊", "爱", "安", "阿"),
+            'b' to listOf("不", "吧", "把", "别", "白", "包"),
+            'c' to listOf("吃", "出", "从", "错", "才", "长"),
+            'd' to listOf("的", "大", "到", "都", "对", "打"),
+            'e' to listOf("饿", "二", "而", "儿"),
+            'f' to listOf("发", "饭", "放", "飞", "分", "风"),
+            'g' to listOf("个", "给", "过", "高", "跟", "刚"),
+            'h' to listOf("好", "和", "很", "会", "回", "还", "喝"),
+            'j' to listOf("就", "今", "叫", "觉", "家", "见"),
+            'k' to listOf("可", "看", "快", "开", "口", "哭"),
+            'l' to listOf("了", "来", "里", "老", "累", "冷"),
+            'm' to listOf("没", "吗", "我", "明", "猫", "买", "忙"),
+            'n' to listOf("你", "那", "能", "年", "难", "男", "女"),
+            'o' to listOf("哦", "喔", "偶"),
+            'p' to listOf("怕", "朋", "跑", "拍", "平"),
+            'q' to listOf("去", "请", "起", "气", "前", "钱"),
+            'r' to listOf("人", "让", "热", "然", "日", "肉"),
+            's' to listOf("是", "说", "什", "时", "上", "少", "睡"),
+            't' to listOf("他", "她", "太", "天", "听", "同"),
+            'w' to listOf("我", "为", "晚", "玩", "问", "无"),
+            'x' to listOf("想", "小", "下", "现", "笑", "喜", "谢"),
+            'y' to listOf("有", "一", "要", "也", "以", "用", "因"),
+            'z' to listOf("在", "这", "真", "知", "中", "走", "做")
+        )
+
+        private val NEXT_WORD_MAP: Map<String, List<String>> = mapOf(
+            "你" to listOf("好", "们", "呢", "在", "的", "要", "想", "去", "吗"),
+            "我" to listOf("也", "想", "爱", "在", "们", "不", "很", "要", "去"),
+            "他" to listOf("们", "说", "在", "不", "很", "也", "要"),
+            "她" to listOf("说", "在", "很", "也", "好", "真"),
+            "好" to listOf("的", "吗", "呀", "啊", "吧", "久", "吃", "看"),
+            "今" to listOf("天", "晚", "年"),
+            "明" to listOf("天", "白", "年"),
+            "昨" to listOf("天", "晚"),
+            "谢" to listOf("谢", "你"),
+            "对" to listOf("不", "啊", "呀", "的"),
+            "没" to listOf("有", "关", "事", "问"),
+            "不" to listOf("客", "是", "要", "知", "好", "错", "会"),
+            "很" to listOf("好", "开心", "可爱", "想"),
+            "吃" to listOf("饭", "了", "吗", "啥"),
+            "睡" to listOf("觉", "了", "吧", "好"),
+            "在" to listOf("吗", "家", "这", "那", "哪"),
+            "喜" to listOf("欢"),
+            "爱" to listOf("你"),
+            "想" to listOf("你", "去", "吃", "睡"),
+            "中" to listOf("国", "文"),
+            "越" to listOf("南")
         )
 
         private val SYLLABLE_DICT: Map<String, List<String>> = mapOf(

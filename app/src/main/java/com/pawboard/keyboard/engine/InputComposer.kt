@@ -144,7 +144,7 @@ class InputComposer(
                 }
             }
             InputMode.ZH_PINYIN -> {
-                if (text.length == 1 && (ch in 'a'..'z' || ch in 'A'..'Z')) {
+                if (text.length == 1 && (ch in 'a'..'z' || ch in 'A'..'Z' || (ch == '\'' && pinyin.isComposing))) {
                     val raw = pinyin.processChar(ch)
                     OutputAction(
                         composingText = raw,
@@ -258,6 +258,22 @@ class InputComposer(
     }
 
     fun selectCandidate(candidate: String): OutputAction {
+        if (mode == InputMode.ZH_PINYIN) {
+            val (committed, hasRemaining) = pinyin.selectCandidate(candidate)
+            return if (hasRemaining) {
+                OutputAction(
+                    commitText = committed,
+                    composingText = pinyin.composingText,
+                    candidates = pinyin.candidates(),
+                    previewLabel = pinyin.composingText
+                )
+            } else {
+                OutputAction(
+                    commitText = committed,
+                    candidates = pinyin.nextWordSuggestions()
+                )
+            }
+        }
         val wasComposing = isComposing
         // Clear buffers cleanly without double-learning
         telex.reset()
@@ -282,7 +298,7 @@ class InputComposer(
     fun currentCandidates(): List<String> = when (mode) {
         InputMode.VI_TELEX -> if (telex.isComposing) buildSmartCandidates(telex.composingText) else nextWordSuggestions()
         InputMode.EN_QWERTY -> if (englishWord.isNotEmpty()) buildSmartCandidates(englishWord.toString()) else nextWordSuggestions()
-        InputMode.ZH_PINYIN -> pinyin.candidates()
+        InputMode.ZH_PINYIN -> if (pinyin.isComposing) pinyin.candidates() else pinyin.nextWordSuggestions()
         InputMode.JA_ROMAJI -> japanese.candidates()
         InputMode.KO_HANGUL -> if (hangul.isComposing) listOf(hangul.composingText) else emptyList()
     }

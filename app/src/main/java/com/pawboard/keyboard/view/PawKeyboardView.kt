@@ -438,6 +438,21 @@ class PawKeyboardView @JvmOverloads constructor(
         invalidate()
     }
 
+    fun setDefaultPage(targetPage: KeyboardPage) {
+        if (page == targetPage) return
+        page = targetPage
+        rebuildGeometry(width.toFloat())
+        invalidate()
+    }
+
+    fun setAutoShift(enable: Boolean) {
+        if (capsLock || page != KeyboardPage.ALPHA) return
+        if (shifted == enable) return
+        shifted = enable
+        rebuildGeometry(width.toFloat())
+        invalidate()
+    }
+
     fun triggerWelcomeGreeting() {
         val geo = geometry ?: return
         if (!config.mascot.enabled) return
@@ -1458,7 +1473,9 @@ class PawKeyboardView @JvmOverloads constructor(
                             pressedKeyRect = null
                         } else if (prev.spec.type != KeyType.BACKSPACE) {
                             // Flush ANY pending key on fast thumb roll (never drop LANGUAGE / 123 / ABC!)
-                            if (!longPressTriggered) dispatchKey(prev.spec)
+                            if (!longPressTriggered && !(isCursorSwipeKey(prev.spec) && spaceSwiped)) {
+                                dispatchKey(prev.spec)
+                            }
                             pressedKeyId = null
                             pressedKeyRect = null
                         }
