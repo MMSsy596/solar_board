@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_pink">#F25C78</color>
+    <color name="brand_pink_dark">#D94662</color>
+    <color name="brand_bg">#F7F8FA</color>
+    <color name="brand_surface">#FFFFFF</color>
+    <color name="brand_ink">#1E222B</color>
+    <color name="brand_muted">#667085</color>
+    <color name="brand_divider">#E6E9EF</color>
+</resources>

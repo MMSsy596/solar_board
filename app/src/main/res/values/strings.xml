@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PawBoard</string>
+    <string name="ime_name">PawBoard Keyboard</string>
+    <string name="subtype_vi">Tiếng Việt (Telex)</string>
+    <string name="subtype_en">English (QWERTY)</string>
+    <string name="subtype_zh">中文 (Pinyin)</string>
+    <string name="subtype_ja">日本語 (Romaji)</string>
+    <string name="subtype_ko">한국어 (2-Set)</string>
+    <string name="studio_title">PawBoard Studio</string>
+    <string name="studio_test_hint">Gõ thử ngay ở đây (có hỗ trợ Telex tiếng Việt)…</string>
+    <string name="btn_enable_ime">Bật bàn phím</string>
+    <string name="btn_select_ime">Chọn PawBoard</string>
+    <string name="ime_status_ready">PawBoard đang được chọn và sẵn sàng sử dụng.</string>
+    <string name="ime_status_enabled">Đã bật trong cài đặt. Chạm “Chọn PawBoard” để dùng.</string>
+    <string name="ime_status_disabled">Chưa bật PawBoard trong Cài đặt bàn phím Android.</string>
+    <string name="tab_presets">Giao diện</string>
+    <string name="tab_colors">Màu sắc</string>
+    <string name="tab_layout">Bố cục</string>
+    <string name="tab_mascot">Linh vật</string>
+    <string name="tab_typing">Gõ &amp; Âm</string>
+</resources>

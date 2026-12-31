@@ -1,0 +1,8 @@
+{
+  "versionCode": 4,
+  "versionName": "0.4.0",
+  "apkUrl": "https://drive.usercontent.google.com/download?id=1QMrEem5C72ElL4BZdgsxQkgrsN2SVHCn&export=download&confirm=t",
+  "sha256": "5eda0171f5df8afbdfb3153a8ba6430882dab4164105f87056a2c8537a6fe0fb",
+  "sizeBytes": 6203909,
+  "changelog": "Thêm chức năng tự cập nhật ngay trong PawBoard Studio (thanh tiến trình, kiểm tra SHA-256 & packageName, lưu tạm trên Google Drive)."
+}

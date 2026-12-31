@@ -1,0 +1,476 @@
+package com.pawboard.keyboard.ime
+
+import android.Manifest
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.inputmethodservice.InputMethodService
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.KeyEvent
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.core.view.inputmethod.EditorInfoCompat
+import androidx.core.view.inputmethod.InputConnectionCompat
+import androidx.core.view.inputmethod.InputContentInfoCompat
+import com.pawboard.keyboard.MainActivity
+import com.pawboard.keyboard.config.ConfigRepository
+import com.pawboard.keyboard.config.InputMode
+import com.pawboard.keyboard.config.KeyboardConfig
+import com.pawboard.keyboard.config.SaveResult
+import com.pawboard.keyboard.data.ClipboardStore
+import com.pawboard.keyboard.data.ImageClip
+import com.pawboard.keyboard.data.MediaItem
+import com.pawboard.keyboard.data.MediaLibrary
+import com.pawboard.keyboard.data.TextShortcutStore
+import com.pawboard.keyboard.engine.InputComposer
+import com.pawboard.keyboard.engine.UserLanguageModel
+import com.pawboard.keyboard.engine.UserLanguageRepository
+import com.pawboard.keyboard.view.KeyboardActionListener
+import com.pawboard.keyboard.view.PawKeyboardView
+import java.io.File
+import java.util.concurrent.Executors
+
+class PawBoardService : InputMethodService(), KeyboardActionListener {
+    private lateinit var repository: ConfigRepository
+    private lateinit var lmRepo: UserLanguageRepository
+    private lateinit var shortcutStore: TextShortcutStore
+    private lateinit var clipboardStore: ClipboardStore
+    private lateinit var mediaLibrary: MediaLibrary
+    private lateinit var clipboardManager: ClipboardManager
+
+    private var keyboardView: PawKeyboardView? = null
+    private var currentConfig: KeyboardConfig = KeyboardConfig()
+    private lateinit var composer: InputComposer
+
+    private var isSensitiveField = false
+    private var lastSpaceTapMs = 0L
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val configListener: (KeyboardConfig) -> Unit = { updated ->
+        currentConfig = updated
+        if (composer.mode != updated.typing.inputMode) {
+            val action = composer.switchMode(updated.typing.inputMode)
+            applyOutputAction(action)
+        }
+        composer.learningEnabled = updated.typing.learnUserStyle && !isSensitiveField
+        composer.autoExpandShortcuts = updated.typing.autoExpandShortcuts
+        keyboardView?.applyConfig(updated)
+    }
+
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
+        if (!currentConfig.typing.captureClipboardHistory) return@OnPrimaryClipChangedListener
+        ioExecutor.execute {
+            clipboardStore.captureFromPrimaryClip(clipboardManager)
+            pushClipboardAndMediaToView()
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        repository = ConfigRepository(this)
+        lmRepo = UserLanguageRepository(this)
+        shortcutStore = TextShortcutStore(this)
+        clipboardStore = ClipboardStore(this)
+        mediaLibrary = MediaLibrary(this)
+        clipboardManager = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+
+        currentConfig = repository.load().config
+        composer = InputComposer(currentConfig.typing.inputMode, lmRepo.load()).apply {
+            learningEnabled = currentConfig.typing.learnUserStyle
+            autoExpandShortcuts = currentConfig.typing.autoExpandShortcuts
+            shortcuts = shortcutStore.load()
+        }
+        repository.addListener(configListener)
+        runCatching { clipboardManager.addPrimaryClipChangedListener(clipListener) }
+    }
+
+    override fun onCreateInputView(): View {
+        val view = PawKeyboardView(this).apply {
+            listener = this@PawBoardService
+            setMascotFileProvider { fileName -> repository.getMascotFile(fileName) }
+            setMediaResolvers(
+                mediaResolver = { item -> mediaLibrary.getMediaFile(item) },
+                clipImageResolver = { clip -> clipboardStore.getImageFile(clip.fileName) }
+            )
+            applyConfig(currentConfig)
+        }
+        keyboardView = view
+        pushClipboardAndMediaToView()
+        return view
+    }
+
+    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        currentConfig = repository.load().config
+        isSensitiveField = info != null && UserLanguageModel.isSensitiveInputType(info.inputType)
+        composer.learningEnabled = currentConfig.typing.learnUserStyle && !isSensitiveField
+        composer.autoExpandShortcuts = currentConfig.typing.autoExpandShortcuts
+        composer.shortcuts = shortcutStore.load()
+        if (!restarting) {
+            composer.reset()
+        }
+        if (composer.mode != currentConfig.typing.inputMode) {
+            composer.switchMode(currentConfig.typing.inputMode)
+        }
+        keyboardView?.closeDrawers()
+        keyboardView?.applyConfig(currentConfig)
+        keyboardView?.setEnterLabel(resolveEnterLabel(info))
+        keyboardView?.setComposingState("", emptyList())
+        pushClipboardAndMediaToView()
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        if (composer.isComposing) {
+            val flushed = composer.flush(learn = composer.learningEnabled)
+            if (flushed.isNotEmpty()) {
+                currentInputConnection?.commitText(flushed, 1)
+            }
+        }
+        lmRepo.saveAsync(composer.languageModel)
+        keyboardView?.setComposingState("", emptyList())
+        super.onFinishInputView(finishingInput)
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int,
+        oldSelEnd: Int,
+        newSelStart: Int,
+        newSelEnd: Int,
+        candidatesStart: Int,
+        candidatesEnd: Int
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        if (composer.isComposing && (candidatesStart < 0 || newSelStart < candidatesStart || newSelEnd > candidatesEnd)) {
+            composer.reset()
+            keyboardView?.setComposingState("", emptyList())
+        }
+    }
+
+    override fun onDestroy() {
+        runCatching { clipboardManager.removePrimaryClipChangedListener(clipListener) }
+        repository.removeListener(configListener)
+        repository.dispose()
+        lmRepo.saveAsync(composer.languageModel)
+        ioExecutor.shutdownNow()
+        keyboardView?.release()
+        keyboardView = null
+        super.onDestroy()
+    }
+
+    // ---- Typing actions ----
+    override fun onTextKey(text: String) {
+        lastSpaceTapMs = 0L
+        val wasComposing = composer.isComposing
+        applyOutputAction(composer.processTextKey(text), wasComposing)
+    }
+
+    override fun onSpace() {
+        val now = System.currentTimeMillis()
+        val ic = currentInputConnection
+        if (currentConfig.typing.doubleSpacePeriod &&
+            !composer.isComposing &&
+            now - lastSpaceTapMs in 80L..340L &&
+            ic != null
+        ) {
+            val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
+            if (before.length == 2 && before[1] == ' ' && before[0].isLetterOrDigit()) {
+                ic.deleteSurroundingText(1, 0)
+                ic.commitText(". ", 1)
+                lastSpaceTapMs = 0L
+                keyboardView?.setComposingState("", emptyList())
+                return
+            }
+        }
+        lastSpaceTapMs = now
+        val wasComposing = composer.isComposing
+        applyOutputAction(composer.processSpace(), wasComposing)
+    }
+
+    override fun onBackspace(isRepeat: Boolean) {
+        lastSpaceTapMs = 0L
+        val wasComposing = composer.isComposing
+        val action = composer.processBackspace()
+        if (action.deleteSurrounding) {
+            val ic = currentInputConnection ?: return
+            val selected = ic.getSelectedText(0)
+            if (!selected.isNullOrEmpty()) {
+                ic.commitText("", 1)
+            } else {
+                ic.deleteSurroundingText(1, 0)
+            }
+            keyboardView?.setComposingState("", emptyList())
+        } else {
+            applyOutputAction(action, wasComposing)
+        }
+    }
+
+    override fun onDeleteWord() {
+        lastSpaceTapMs = 0L
+        if (composer.isComposing) {
+            composer.reset()
+            currentInputConnection?.let { ic ->
+                ic.setComposingText("", 1)
+                ic.finishComposingText()
+            }
+            keyboardView?.setComposingState("", emptyList())
+            return
+        }
+        val ic = currentInputConnection ?: return
+        val selected = ic.getSelectedText(0)
+        if (!selected.isNullOrEmpty()) {
+            ic.commitText("", 1)
+            return
+        }
+        val before = ic.getTextBeforeCursor(64, 0)?.toString().orEmpty()
+        if (before.isEmpty()) return
+        var idx = before.length
+        while (idx > 0 && before[idx - 1].isWhitespace()) idx--
+        while (idx > 0 && !before[idx - 1].isWhitespace()) idx--
+        val count = before.length - idx
+        if (count > 0) {
+            ic.deleteSurroundingText(count, 0)
+        }
+    }
+
+    override fun onEnter() {
+        val action = composer.processEnter()
+        val ic = currentInputConnection ?: return
+        if (action.commitText.isNotEmpty()) {
+            ic.commitText(action.commitText, 1)
+        }
+        keyboardView?.setComposingState("", emptyList())
+
+        val info = currentInputEditorInfo
+        val imeAction = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
+        val isMultiLine = (info?.inputType ?: 0) and android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0
+        if (!isMultiLine && imeAction != EditorInfo.IME_ACTION_NONE && imeAction != EditorInfo.IME_ACTION_UNSPECIFIED) {
+            ic.performEditorAction(imeAction)
+        } else {
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+        }
+    }
+
+    override fun onCandidateSelected(candidate: String) {
+        applyOutputAction(composer.selectCandidate(candidate))
+    }
+
+    override fun onLanguageSwitched(nextMode: InputMode) {
+        val flushed = composer.switchMode(nextMode)
+        applyOutputAction(flushed)
+        val updated = currentConfig.copy(typing = currentConfig.typing.copy(inputMode = nextMode))
+        val saveRes = repository.save(updated)
+        currentConfig = if (saveRes is SaveResult.Ok) saveRes.config else updated
+        keyboardView?.applyConfig(currentConfig)
+    }
+
+    override fun onSwitchSystemIme() {
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            if (!switchToNextInputMethod(false)) {
+                imm.showInputMethodPicker()
+            }
+        } else {
+            imm.showInputMethodPicker()
+        }
+    }
+
+    override fun onOpenStudio(tabHint: String?) {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            if (tabHint != null) putExtra(MainActivity.EXTRA_OPEN_TAB, tabHint)
+        }
+        startActivity(intent)
+    }
+
+    override fun onConfigChanged(newConfig: KeyboardConfig) {
+        currentConfig = repository.saveAsync(newConfig)
+        keyboardView?.applyConfig(currentConfig)
+    }
+
+    override fun onEmojiSelected(emoji: String) {
+        val flushed = composer.flush(learn = composer.learningEnabled)
+        currentInputConnection?.commitText(flushed + emoji, 1)
+        ioExecutor.execute {
+            mediaLibrary.recordEmoji(emoji)
+            pushClipboardAndMediaToView()
+        }
+    }
+
+    override fun onKaomojiSelected(kaomoji: String) {
+        val flushed = composer.flush(learn = composer.learningEnabled)
+        currentInputConnection?.commitText(flushed + kaomoji, 1)
+        keyboardView?.setComposingState("", emptyList())
+    }
+
+    override fun onCursorMove(delta: Int) {
+        val ic = currentInputConnection ?: return
+        if (composer.isComposing) {
+            val flushed = composer.flush(learn = false)
+            if (flushed.isNotEmpty()) ic.commitText(flushed, 1)
+            ic.finishComposingText()
+            keyboardView?.setComposingState("", emptyList())
+        }
+        val keyCode = if (delta > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
+        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+    }
+
+    // ---- Clipboard & Screenshot actions ----
+    override fun onRequestClipboardRefresh() {
+        ioExecutor.execute {
+            pushClipboardAndMediaToView()
+        }
+    }
+
+    override fun onPasteTextClip(text: String) {
+        val flushed = composer.flush(learn = false)
+        currentInputConnection?.commitText(flushed + text, 1)
+        keyboardView?.setComposingState("", emptyList())
+    }
+
+    override fun onTogglePinClip(id: String) {
+        ioExecutor.execute {
+            clipboardStore.togglePin(id)
+            pushClipboardAndMediaToView()
+        }
+    }
+
+    override fun onDeleteTextClip(id: String) {
+        ioExecutor.execute {
+            clipboardStore.deleteTextClip(id)
+            pushClipboardAndMediaToView()
+        }
+    }
+
+    override fun onClearUnpinnedClips() {
+        ioExecutor.execute {
+            clipboardStore.clearUnpinned()
+            pushClipboardAndMediaToView()
+        }
+    }
+
+    override fun onPasteImageClip(clip: ImageClip) {
+        val file = clipboardStore.getImageFile(clip.fileName) ?: return
+        sendImageViaCommitContent(file, clip.mimeType, clip.label)
+    }
+
+    override fun onDeleteImageClip(id: String) {
+        ioExecutor.execute {
+            clipboardStore.deleteImageClip(id)
+            pushClipboardAndMediaToView()
+        }
+    }
+
+    override fun onRequestLatestScreenshot() {
+        val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_IMAGES
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        if (ContextCompat.checkSelfPermission(this, perm) != PackageManager.PERMISSION_GRANTED) {
+            showToast("Hãy cấp quyền Ảnh trong PawBoard Studio → Tiện ích để lấy ảnh chụp màn hình nhanh.")
+            onOpenStudio("tools")
+            return
+        }
+        ioExecutor.execute {
+            val saved = clipboardStore.fetchLatestScreenshot()
+            pushClipboardAndMediaToView()
+            if (saved != null) {
+                showToast("Đã lấy ảnh chụp màn hình mới nhất — chạm để dán!")
+            } else {
+                showToast("Không tìm thấy ảnh chụp màn hình mới.")
+            }
+        }
+    }
+
+    override fun onSendMediaItem(item: MediaItem) {
+        val file = mediaLibrary.getMediaFile(item) ?: return
+        sendImageViaCommitContent(file, item.mimeType, item.label)
+    }
+
+    private fun sendImageViaCommitContent(file: File, mimeType: String, description: String) {
+        val ic = currentInputConnection ?: return
+        val info = currentInputEditorInfo ?: return
+        val supported = EditorInfoCompat.getContentMimeTypes(info)
+        val accepts = supported.any { mime ->
+            mime.equals(mimeType, ignoreCase = true) ||
+                mime.equals("image/*", ignoreCase = true) ||
+                (mimeType == "image/gif" && mime.equals("image/gif", ignoreCase = true))
+        }
+        if (!accepts) {
+            showToast("Ô nhập hiện tại không hỗ trợ gửi ảnh/sticker/GIF trực tiếp.")
+            return
+        }
+        runCatching {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val contentInfo = InputContentInfoCompat(
+                uri,
+                ClipDescription(description, arrayOf(mimeType)),
+                null
+            )
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+                InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION
+            } else 0
+            val ok = InputConnectionCompat.commitContent(ic, info, contentInfo, flags, null)
+            if (!ok) {
+                showToast("Ứng dụng này từ chối nhận tệp media.")
+            }
+        }.onFailure {
+            showToast("Không gửi được ảnh: ${it.message}")
+        }
+    }
+
+    private fun pushClipboardAndMediaToView() {
+        val texts = clipboardStore.loadTextClips()
+        val images = clipboardStore.loadImageClips()
+        val recents = mediaLibrary.getRecentEmojis()
+        val stickers = mediaLibrary.listStickers()
+        val gifs = mediaLibrary.listGifs()
+        mainHandler.post {
+            keyboardView?.setClipboardData(texts, images)
+            keyboardView?.setMediaData(recents, stickers, gifs)
+        }
+    }
+
+    private fun showToast(msg: String) {
+        mainHandler.post { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun applyOutputAction(action: InputComposer.OutputAction, wasComposing: Boolean = false) {
+        val ic = currentInputConnection ?: return
+        if (action.commitText.isNotEmpty()) {
+            ic.commitText(action.commitText, 1)
+        }
+        if (action.composingText.isNotEmpty()) {
+            ic.setComposingText(action.composingText, 1)
+        } else if (wasComposing && action.commitText.isEmpty() && !composer.isComposing) {
+            // CRITICAL: Actually DELETE the last composing character instead of committing it!
+            ic.setComposingText("", 1)
+            ic.finishComposingText()
+        } else if (action.commitText.isNotEmpty() || !composer.isComposing) {
+            ic.finishComposingText()
+        }
+        keyboardView?.setComposingState(action.previewLabel.ifEmpty { action.composingText }, action.candidates)
+    }
+
+    private fun resolveEnterLabel(info: EditorInfo?): String {
+        val action = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
+        return when (action) {
+            EditorInfo.IME_ACTION_SEND -> "Gửi"
+            EditorInfo.IME_ACTION_SEARCH -> "Tìm"
+            EditorInfo.IME_ACTION_GO -> "Đi"
+            EditorInfo.IME_ACTION_NEXT -> "Tiếp"
+            EditorInfo.IME_ACTION_DONE -> "Xong"
+            else -> "⏎"
+        }
+    }
+}

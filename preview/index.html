@@ -1,0 +1,1503 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PawBoard Studio — Live Preview</title>
+  <style>
+    :root {
+      --bg: #f4f6fa;
+      --surface: #ffffff;
+      --ink: #1e222b;
+      --muted: #667085;
+      --border: #e4e8f0;
+      --accent: #f25c78;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      display: flex;
+      min-height: 100vh;
+    }
+    .app {
+      display: grid;
+      grid-template-columns: 380px 1fr;
+      gap: 20px;
+      width: 100%;
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 20px;
+      align-items: start;
+    }
+    @media (max-width: 900px) {
+      .app { grid-template-columns: 1fr; }
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 16px;
+      box-shadow: 0 8px 24px rgba(16, 24, 40, 0.05);
+    }
+    .sidebar {
+      max-height: calc(100vh - 40px);
+      overflow-y: auto;
+      position: sticky;
+      top: 20px;
+    }
+    h1 { margin: 0 0 4px; font-size: 20px; }
+    .sub { margin: 0 0 14px; font-size: 12.5px; color: var(--muted); }
+    .tabs {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .tab {
+      border: 1px solid var(--border);
+      background: #f2f4f8;
+      color: #475467;
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12.5px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .tab.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .group-title {
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: .04em;
+      color: var(--muted);
+      margin: 14px 0 8px;
+      font-weight: 700;
+    }
+    .preset-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .preset-btn {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 10px;
+      border-radius: 12px;
+      border: 1.5px solid var(--border);
+      background: #fff;
+      cursor: pointer;
+      text-align: left;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .preset-btn.active { border-color: var(--accent); background: #fff6f8; }
+    .dot {
+      width: 18px; height: 18px; border-radius: 50%;
+      flex-shrink: 0; border: 1px solid rgba(0,0,0,.12);
+    }
+    .control-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 7px 0;
+      border-bottom: 1px dashed #eef1f6;
+      font-size: 13px;
+    }
+    .control-row:last-child { border-bottom: none; }
+    .slider-block { padding: 6px 0; border-bottom: 1px dashed #eef1f6; }
+    .slider-head { display: flex; justify-content: space-between; font-size: 12.5px; margin-bottom: 4px; }
+    .slider-val { color: var(--accent); font-weight: 700; }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    input[type="color"] {
+      width: 36px; height: 26px; border: 1px solid var(--border);
+      border-radius: 6px; padding: 1px; background: #fff; cursor: pointer;
+    }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+    .chip {
+      border: 1px solid var(--border);
+      background: #fff;
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 12px;
+      cursor: pointer;
+      color: var(--ink);
+    }
+    .chip.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    .btn {
+      border: none;
+      background: #eaeef5;
+      color: #283040;
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn.primary { background: var(--accent); color: #fff; }
+    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+    }
+    .phone {
+      width: 400px;
+      max-width: 100%;
+      background: #fff;
+      border-radius: 34px;
+      border: 8px solid #1e222b;
+      box-shadow: 0 22px 60px rgba(15, 23, 42, 0.18);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .phone-top {
+      padding: 12px 16px 8px;
+      background: #ffffff;
+      border-bottom: 1px solid #eef1f5;
+    }
+    .chat-bubble {
+      background: #f2f4f8;
+      border-radius: 14px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      color: #475467;
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .input-box {
+      width: 100%;
+      min-height: 76px;
+      border: 1.5px solid #e4e8f0;
+      border-radius: 14px;
+      padding: 10px 12px;
+      font-size: 15px;
+      font-family: inherit;
+      resize: none;
+      outline: none;
+      background: #fafbfe;
+    }
+    .input-box:focus { border-color: var(--accent); }
+    canvas#kb {
+      display: block;
+      width: 100%;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: pointer;
+    }
+    .hint { font-size: 12px; color: var(--muted); text-align: center; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="panel sidebar">
+      <h1>PawBoard Studio</h1>
+      <p class="sub">Chỉnh trực tiếp màu sắc, bo góc, bố cục, chiều cao, khoảng trống đáy &amp; linh vật. Xuất JSON dùng thẳng cho app Android.</p>
+
+      <div class="tabs" id="tabs"></div>
+      <div id="controls"></div>
+
+      <div class="group-title">JSON đồng bộ Android</div>
+      <div class="btn-row">
+        <button class="btn primary" id="exportBtn">Xuất JSON</button>
+        <button class="btn" id="importBtn">Nhập JSON</button>
+        <button class="btn" id="resetBtn">Mặc định</button>
+        <input type="file" id="importFile" accept=".json,application/json" class="hidden" />
+      </div>
+    </div>
+
+    <div class="stage">
+      <div class="phone">
+        <div class="phone-top">
+          <div class="chat-bubble">
+            <span>Gõ thử bằng chuột/chạm — giữ phím <strong>⌫</strong> để xem biểu cảm &amp; <strong>×N</strong>!</span>
+            <button class="btn" id="clearTextBtn" style="padding:4px 8px;font-size:11px;">Xóa ô</button>
+          </div>
+          <textarea id="output" class="input-box" placeholder="Gõ thử tiếng Việt Telex (meof, tieengs vieetj), EN, 中文 (nihao), 日本語 (konnichiha, neko), 한국어 (ㅎㅏㄴㄱㅡㄹ)…"></textarea>
+        </div>
+        <canvas id="kb"></canvas>
+      </div>
+      <p class="hint">Phiên bản preview HTML5 Canvas — cùng schema <code>schemaVersion: 1</code> với project Android Kotlin trong <code>app/</code>.</p>
+    </div>
+  </div>
+
+<script>
+(() => {
+  const PRESETS = [
+    {
+      id: "sakura_cat", name: "Sakura Cat",
+      colors: {
+        keyboardBg: "#E5E9EF", toolbarBg: "#EAEFF5", keyBg: "#FFFFFF", keyPressedBg: "#D9E0EA",
+        keyText: "#2B2F38", modifierKeyBg: "#B8C0CC", modifierKeyPressedBg: "#A1ABB9", modifierKeyText: "#313744",
+        accentBg: "#F25C78", accentPressedBg: "#D94662", accentText: "#FFFFFF",
+        shadowColor: "#26000000", borderColor: "#22000000", toolbarIconColor: "#3B4252",
+        composingPillBg: "#F25C78", composingPillText: "#FFFFFF", comboCounterText: "#F08A24",
+        popupBg: "#FFFFFF", popupText: "#1F2430"
+      },
+      mascot: {
+        species: "CAT", bodyColor: "#1C1C22", innerEarColor: "#F48FB1", eyeColor: "#FFFFFF",
+        pupilColor: "#1C1C22", cheekColor: "#FF9EB5", showCheeks: false,
+        pawPrintStyle: "PAW", pawPrintColor: "#1C1C22", pawPrintOpacity: 0.65
+      }
+    },
+    {
+      id: "cloud_bunny", name: "Cloud Bunny",
+      colors: {
+        keyboardBg: "#DFECF8", toolbarBg: "#E9F2FC", keyBg: "#FFFFFF", keyPressedBg: "#CCE1F5",
+        keyText: "#28425B", modifierKeyBg: "#B8D1EA", modifierKeyPressedBg: "#9EBEDF", modifierKeyText: "#233A52",
+        accentBg: "#4C9BE8", accentPressedBg: "#3582CE", accentText: "#FFFFFF",
+        shadowColor: "#22205080", borderColor: "#204C9BE8", toolbarIconColor: "#355474",
+        composingPillBg: "#4C9BE8", composingPillText: "#FFFFFF", comboCounterText: "#FF7A59",
+        popupBg: "#FFFFFF", popupText: "#21374D"
+      },
+      mascot: {
+        species: "BUNNY", bodyColor: "#FFFFFF", innerEarColor: "#FFA9C3", eyeColor: "#263238",
+        pupilColor: "#FFFFFF", cheekColor: "#FFB2C8", showCheeks: true,
+        pawPrintStyle: "HEART", pawPrintColor: "#F48FB1", pawPrintOpacity: 0.7
+      },
+      layoutOverride: { keyCornerRadiusDp: 16, panelCornerRadiusDp: 22 }
+    },
+    {
+      id: "butter_shiba", name: "Butter Shiba",
+      colors: {
+        keyboardBg: "#F4EBD9", toolbarBg: "#F9F3E6", keyBg: "#FFFDF8", keyPressedBg: "#EADBC0",
+        keyText: "#4A3728", modifierKeyBg: "#D9C3A3", modifierKeyPressedBg: "#C8AF8A", modifierKeyText: "#4A3728",
+        accentBg: "#E38B3A", accentPressedBg: "#CC7426", accentText: "#FFFFFF",
+        shadowColor: "#22604010", borderColor: "#208C6239", toolbarIconColor: "#6B5038",
+        composingPillBg: "#E38B3A", composingPillText: "#FFFFFF", comboCounterText: "#D9534F",
+        popupBg: "#FFFDF8", popupText: "#4A3728"
+      },
+      mascot: {
+        species: "SHIBA", bodyColor: "#DF9245", innerEarColor: "#FFE6C7", eyeColor: "#2B2118",
+        pupilColor: "#FFFFFF", cheekColor: "#FF9B85", showCheeks: true,
+        pawPrintStyle: "PAW", pawPrintColor: "#9C6030", pawPrintOpacity: 0.6
+      }
+    },
+    {
+      id: "matcha_frog", name: "Matcha Frog",
+      colors: {
+        keyboardBg: "#DCE9DC", toolbarBg: "#E6F0E6", keyBg: "#FBFFFA", keyPressedBg: "#C5DAC6",
+        keyText: "#29402B", modifierKeyBg: "#B0C9B2", modifierKeyPressedBg: "#98B59B", modifierKeyText: "#243A26",
+        accentBg: "#4F9A65", accentPressedBg: "#3D7E50", accentText: "#FFFFFF",
+        shadowColor: "#20184020", borderColor: "#284F9A65", toolbarIconColor: "#385A3B",
+        composingPillBg: "#4F9A65", composingPillText: "#FFFFFF", comboCounterText: "#E68A2E",
+        popupBg: "#FBFFFA", popupText: "#243A26"
+      },
+      mascot: {
+        species: "FROG", bodyColor: "#66B36F", innerEarColor: "#A6E0AA", eyeColor: "#FFFFFF",
+        pupilColor: "#1E2B1E", cheekColor: "#FF9EA6", showCheeks: true,
+        pawPrintStyle: "STAR", pawPrintColor: "#3D7E50", pawPrintOpacity: 0.65
+      }
+    },
+    {
+      id: "midnight_kitty", name: "Midnight Kitty",
+      colors: {
+        keyboardBg: "#1D222B", toolbarBg: "#232934", keyBg: "#2E3543", keyPressedBg: "#414B5E",
+        keyText: "#ECEFF4", modifierKeyBg: "#252B36", modifierKeyPressedBg: "#374050", modifierKeyText: "#B8C2D4",
+        accentBg: "#E06C9F", accentPressedBg: "#C55486", accentText: "#FFFFFF",
+        shadowColor: "#55000000", borderColor: "#26FFFFFF", toolbarIconColor: "#D0D7E3",
+        composingPillBg: "#E06C9F", composingPillText: "#FFFFFF", comboCounterText: "#FFB454",
+        popupBg: "#394252", popupText: "#FFFFFF"
+      },
+      mascot: {
+        species: "CAT", bodyColor: "#F2F4F8", innerEarColor: "#FF9EC0", eyeColor: "#232934",
+        pupilColor: "#FFFFFF", cheekColor: "#FF9EC0", showCheeks: true,
+        pawPrintStyle: "PAW", pawPrintColor: "#FFB2D1", pawPrintOpacity: 0.55
+      }
+    },
+    {
+      id: "cocoa_bear", name: "Cocoa Bear",
+      colors: {
+        keyboardBg: "#E9E0D9", toolbarBg: "#F1EAE4", keyBg: "#FFFBF8", keyPressedBg: "#DCCFC5",
+        keyText: "#43322B", modifierKeyBg: "#CBBBAE", modifierKeyPressedBg: "#B8A496", modifierKeyText: "#3B2B25",
+        accentBg: "#8C5A44", accentPressedBg: "#734835", accentText: "#FFFFFF",
+        shadowColor: "#223B261C", borderColor: "#1E6A4434", toolbarIconColor: "#5D463C",
+        composingPillBg: "#8C5A44", composingPillText: "#FFFFFF", comboCounterText: "#D97236",
+        popupBg: "#FFFBF8", popupText: "#43322B"
+      },
+      mascot: {
+        species: "BEAR", bodyColor: "#7C513D", innerEarColor: "#D8B49B", eyeColor: "#231814",
+        pupilColor: "#FFFFFF", cheekColor: "#E8A095", showCheeks: true,
+        pawPrintStyle: "PAW", pawPrintColor: "#7C513D", pawPrintOpacity: 0.55
+      },
+      layoutOverride: { keyCornerRadiusDp: 8, panelCornerRadiusDp: 14 }
+    }
+  ];
+
+  const MODES = [
+    { id: "VI_TELEX", label: "VI", title: "Tiếng Việt" },
+    { id: "EN_QWERTY", label: "EN", title: "English" },
+    { id: "ZH_PINYIN", label: "中", title: "拼音" },
+    { id: "JA_ROMAJI", label: "日", title: "日本語" },
+    { id: "KO_HANGUL", label: "한", title: "한국어" }
+  ];
+
+  const SPECIES = [
+    { id: "CAT", label: "Mèo" },
+    { id: "BUNNY", label: "Thỏ" },
+    { id: "SHIBA", label: "Shiba" },
+    { id: "BEAR", label: "Gấu" },
+    { id: "FROG", label: "Ếch" },
+    { id: "FOX", label: "Cáo" }
+  ];
+
+  const PAW_STYLES = [
+    { id: "PAW", label: "Dấu chân" },
+    { id: "HEART", label: "Tim" },
+    { id: "STAR", label: "Sao" },
+    { id: "DOT", label: "Chấm tròn" },
+    { id: "NONE", label: "Tắt" }
+  ];
+
+  const SOUND_PACKS = [
+    { id: "POP", label: "Pop bong bóng" },
+    { id: "SOFT", label: "Êm nhẹ" },
+    { id: "MECHANICAL", label: "Cơ giòn" },
+    { id: "MEOW_POP", label: "Meow pop" }
+  ];
+
+  function makeDefaultConfig() {
+    const p = PRESETS[0];
+    return {
+      schemaVersion: 1,
+      presetId: p.id,
+      colors: { ...p.colors },
+      layout: {
+        keyboardHeightDp: 248,
+        bottomPaddingDp: 20,
+        horizontalPaddingDp: 6,
+        keyGapXDp: 5,
+        keyGapYDp: 8,
+        keyCornerRadiusDp: 12,
+        panelCornerRadiusDp: 18,
+        keyTextSizeSp: 19,
+        keyElevationDp: 2,
+        keyBorderWidthDp: 0,
+        toolbarHeightDp: 44,
+        showToolbar: true,
+        showNumberRow: false,
+        showUtilityRow: true,
+        showKeyPopup: true,
+        showLanguageKey: true,
+        bottomRowScale: 1.0
+      },
+      mascot: {
+        enabled: true,
+        species: p.mascot.species,
+        positionRatio: 0.81,
+        scale: 1.0,
+        bodyColor: p.mascot.bodyColor,
+        innerEarColor: p.mascot.innerEarColor,
+        eyeColor: p.mascot.eyeColor,
+        pupilColor: p.mascot.pupilColor,
+        cheekColor: p.mascot.cheekColor,
+        showCheeks: p.mascot.showCheeks,
+        pawPrintStyle: p.mascot.pawPrintStyle,
+        pawPrintColor: p.mascot.pawPrintColor,
+        pawPrintOpacity: p.mascot.pawPrintOpacity,
+        pawPrintSizeScale: 1.0,
+        elasticPawEnabled: true,
+        eyeTrackingEnabled: true,
+        idleBlinkEnabled: true,
+        annoyedOnDeleteHold: true,
+        showDeleteComboCounter: true,
+        customImageFileName: null
+      },
+      typing: {
+        inputMode: "VI_TELEX",
+        autoCapitalize: false,
+        soundEnabled: true,
+        soundPack: "POP",
+        soundVolume: 0.65,
+        hapticEnabled: true,
+        hapticStrengthMs: 10
+      }
+    };
+  }
+
+  let config = makeDefaultConfig();
+  let customMascotImg = null;
+  let activeTab = "presets";
+  let page = "ALPHA";
+  let shifted = false;
+  let audioCtx = null;
+
+  // Helpers for #AARRGGBB <-> #RRGGBB
+  const toCssColor = (hex) => {
+    const clean = (hex || "#000000").replace("#", "");
+    if (clean.length === 8) {
+      const a = parseInt(clean.slice(0, 2), 16) / 255;
+      const r = parseInt(clean.slice(2, 4), 16);
+      const g = parseInt(clean.slice(4, 6), 16);
+      const b = parseInt(clean.slice(6, 8), 16);
+      return `rgba(${r},${g},${b},${a.toFixed(3)})`;
+    }
+    return "#" + clean.padStart(6, "0");
+  };
+  const toColorInput = (hex) => {
+    const clean = (hex || "#000000").replace("#", "");
+    return "#" + (clean.length === 8 ? clean.slice(2) : clean.padStart(6, "0"));
+  };
+  const toAndroidHex = (rrggbb, keepAlphaFrom) => {
+    const clean = rrggbb.replace("#", "").toUpperCase();
+    const prev = (keepAlphaFrom || "#FF000000").replace("#", "");
+    const a = prev.length === 8 ? prev.slice(0, 2).toUpperCase() : "FF";
+    return "#" + a + clean;
+  };
+
+  // --- Lightweight 5-language engines mirroring Kotlin implementation ---
+  const VOWELS = {
+    a: "aáàảãạ", ă: "ăắằẳẵặ", â: "âấầẩẫậ", e: "eéèẻẽẹ", ê: "êếềểễệ",
+    i: "iíìỉĩị", o: "oóòỏõọ", ô: "ôốồổỗộ", ơ: "ơớờởỡợ", u: "uúùủũụ",
+    ư: "ưứừửữự", y: "yýỳỷỹỵ"
+  };
+  const VMAP = {};
+  Object.entries(VOWELS).forEach(([b, s]) => [...s].forEach((c, t) => VMAP[c] = [b, t]));
+  const MODSET = new Set(["ă", "â", "ê", "ô", "ơ", "ư"]);
+  const TONE_KEYS = { s: 1, f: 2, r: 3, x: 4, j: 5 };
+  const isV = (c) => !!VMAP[c.toLowerCase()];
+  const decomp = (c) => VMAP[c.toLowerCase()] || [c.toLowerCase(), 0];
+  const comp = (b, t, up) => {
+    const ch = (VOWELS[b] || b)[t] || b;
+    return up ? ch.toUpperCase() : ch;
+  };
+  const findTone = (w) => { for (const ch of w) { const t = decomp(ch)[1]; if (t) return t; } return 0; };
+  const setTone = (w, tone) => {
+    const arr = [...w], vi = [];
+    arr.forEach((ch, i) => { if (isV(ch)) { arr[i] = comp(decomp(ch)[0], 0, ch === ch.toUpperCase()); vi.push(i); } });
+    if (!vi.length || !tone) return arr.join("");
+    let eff = vi.filter(i => {
+      const ch = arr[i].toLowerCase();
+      if (ch === "u" && i > 0 && arr[i-1].toLowerCase() === "q") return false;
+      if (ch === "i" && i > 0 && arr[i-1].toLowerCase() === "g" && vi.length > 1 && i+1 < arr.length && isV(arr[i+1])) return false;
+      return true;
+    });
+    if (!eff.length) eff = vi;
+    let ti = eff[0];
+    if (eff.length > 1) {
+      const mods = eff.filter(i => MODSET.has(arr[i].toLowerCase()));
+      if (mods.length) ti = mods[mods.length - 1];
+      else if (eff.length >= 3) ti = eff[1];
+      else {
+        const pair = arr[eff[0]].toLowerCase() + arr[eff[1]].toLowerCase();
+        const trail = eff[eff.length - 1] < arr.length - 1;
+        ti = (pair === "oa" || pair === "oe" || pair === "uy" || trail) ? eff[1] : eff[0];
+      }
+    }
+    arr[ti] = comp(decomp(arr[ti])[0], tone, arr[ti] === arr[ti].toUpperCase());
+    return arr.join("");
+  };
+  const applyTelex = (word, inp) => {
+    if (!word) return inp;
+    const low = inp.toLowerCase();
+    if (low === "d") {
+      const last = word[word.length - 1];
+      if (last.toLowerCase() === "d") return word.slice(0, -1) + (last === last.toUpperCase() ? "Đ" : "đ");
+      if (last.toLowerCase() === "đ") return word.slice(0, -1) + (last === last.toUpperCase() ? "D" : "d") + inp;
+      return word + inp;
+    }
+    if (low === "z") return findTone(word) ? setTone(word, 0) : word + inp;
+    if (TONE_KEYS[low] && [...word].some(isV)) {
+      const cur = findTone(word);
+      return cur === TONE_KEYS[low] ? setTone(word, 0) + inp : setTone(word, TONE_KEYS[low]);
+    }
+    if (["a","e","o"].includes(low)) {
+      const mod = low === "a" ? "â" : low === "e" ? "ê" : "ô";
+      let idx = -1;
+      for (let i = word.length - 1; i >= 0; i--) {
+        const b = decomp(word[i])[0];
+        if (b === low || b === mod) { idx = i; break; }
+      }
+      if (idx >= 0 && [...word.slice(idx+1)].every(c => !isV(c))) {
+        const [b, t] = decomp(word[idx]);
+        const up = word[idx] === word[idx].toUpperCase();
+        const next = b === mod ? word.slice(0, idx) + comp(low, t, up) + word.slice(idx+1) + inp
+                               : word.slice(0, idx) + comp(mod, t, up) + word.slice(idx+1);
+        const cur = findTone(next);
+        return cur ? setTone(next, cur) : next;
+      }
+      return word + inp;
+    }
+    if (low === "w") {
+      let ui = -1;
+      for (let i = word.length - 2; i >= 0; i--) {
+        const b1 = decomp(word[i])[0], b2 = decomp(word[i+1])[0];
+        if ((b1 === "u" || b1 === "ư") && (b2 === "o" || b2 === "ơ") && (b1 === "u" || b2 === "o")) { ui = i; break; }
+      }
+      if (ui >= 0) {
+        const [b1,t1] = decomp(word[ui]), [b2,t2] = decomp(word[ui+1]);
+        const rep = word.slice(0, ui) + comp("ư", t1, word[ui]===word[ui].toUpperCase()) + comp("ơ", t2, word[ui+1]===word[ui+1].toUpperCase()) + word.slice(ui+2);
+        const cur = findTone(rep); return cur ? setTone(rep, cur) : rep;
+      }
+      for (let i = word.length - 1; i >= 0; i--) {
+        const [b, t] = decomp(word[i]);
+        if (b === "a" || b === "o" || b === "u") {
+          const nb = b === "a" ? "ă" : b === "o" ? "ơ" : "ư";
+          const rep = word.slice(0, i) + comp(nb, t, word[i]===word[i].toUpperCase()) + word.slice(i+1);
+          const cur = findTone(rep); return cur ? setTone(rep, cur) : rep;
+        }
+      }
+      if ([...word].every(c => !isV(c))) return word + (inp === inp.toUpperCase() ? "Ư" : "ư");
+    }
+    return word + inp;
+  };
+
+  // Hangul 2-beolsik
+  const CHO = [..."ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"];
+  const JUNG = [..."ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ"];
+  const JONG = ["\0", ..."ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ"];
+  const CJUNG = { "8,0":9,"8,1":10,"8,20":11,"13,4":14,"13,5":15,"13,20":16,"18,20":19 };
+  const SJUNG = { 9:8,10:8,11:8,14:13,15:13,16:13,19:18 };
+  const CJONG = { "1,19":3,"4,22":5,"4,27":6,"8,1":9,"8,16":10,"8,17":11,"8,19":12,"8,25":13,"8,26":14,"8,27":15,"17,19":18 };
+  const SJONG = { 3:[1,19],5:[4,22],6:[4,27],9:[8,1],10:[8,16],11:[8,17],12:[8,19],13:[8,25],14:[8,26],15:[8,27],18:[17,19] };
+  let hCho = -1, hJung = -1, hJong = 0;
+  const hComp = () => (hCho >= 0 && hJung >= 0) ? String.fromCharCode(0xAC00 + (hCho * 21 + hJung) * 28 + hJong)
+    : hCho >= 0 ? CHO[hCho] : hJung >= 0 ? JUNG[hJung] : "";
+  const hReset = () => { hCho = -1; hJung = -1; hJong = 0; };
+  function hStep(j) {
+    const ci = CHO.indexOf(j), ji = JUNG.indexOf(j);
+    if (ci >= 0) {
+      if (hCho < 0 && hJung < 0) { hCho = ci; return ["", hComp()]; }
+      if (hCho < 0 || hJung < 0) { const p = hComp(); hReset(); hCho = ci; return [p, hComp()]; }
+      const nj = JONG.indexOf(j);
+      if (hJong === 0 && nj > 0) { hJong = nj; return ["", hComp()]; }
+      const cj = nj > 0 ? CJONG[`${hJong},${nj}`] : null;
+      if (cj) { hJong = cj; return ["", hComp()]; }
+      const p = hComp(); hReset(); hCho = ci; return [p, hComp()];
+    }
+    if (ji >= 0) {
+      if (hCho < 0 && hJung < 0) { hJung = ji; return ["", hComp()]; }
+      if (hCho >= 0 && hJung < 0) { hJung = ji; return ["", hComp()]; }
+      if (hJong === 0) {
+        const cj = CJUNG[`${hJung},${ji}`];
+        if (cj !== undefined) { hJung = cj; return ["", hComp()]; }
+        const p = hComp(); hReset(); hJung = ji; return [p, hComp()];
+      }
+      const sp = SJONG[hJong];
+      let committed, carry;
+      if (sp) { committed = String.fromCharCode(0xAC00 + (hCho * 21 + hJung) * 28 + sp[0]); carry = CHO.indexOf(JONG[sp[1]]); }
+      else { committed = String.fromCharCode(0xAC00 + (hCho * 21 + hJung) * 28); carry = CHO.indexOf(JONG[hJong]); }
+      hCho = carry; hJung = ji; hJong = 0; return [committed, hComp()];
+    }
+    const p = hComp(); hReset(); return [p + j, ""];
+  }
+  function hBack() {
+    if (hCho < 0 && hJung < 0) return false;
+    if (hJong > 0) hJong = SJONG[hJong] ? SJONG[hJong][0] : 0;
+    else if (hJung >= 0) hJung = SJUNG[hJung] !== undefined ? SJUNG[hJung] : -1;
+    else hCho = -1;
+    return true;
+  }
+
+  // Japanese Romaji -> Kana
+  const RMAP = {
+    a:"あ",i:"い",u:"う",e:"え",o:"お",ka:"か",ki:"き",ku:"く",ke:"け",ko:"こ",kya:"きゃ",kyu:"きゅ",kyo:"きょ",
+    ga:"が",gi:"ぎ",gu:"ぐ",ge:"げ",go:"ご",sa:"さ",shi:"し",si:"し",su:"す",se:"せ",so:"そ",sha:"しゃ",shu:"しゅ",sho:"しょ",
+    za:"ざ",ji:"じ",zi:"じ",zu:"ず",ze:"ぜ",zo:"ぞ",ja:"じゃ",ju:"じゅ",jo:"じょ",
+    ta:"た",chi:"ち",ti:"ち",tsu:"つ",tu:"つ",te:"て",to:"と",cha:"ちゃ",chu:"ちゅ",cho:"ちょ",
+    da:"だ",de:"で",do:"ど",na:"な",ni:"に",nu:"ぬ",ne:"ね",no:"の",nya:"にゃ",nyu:"にゅ",nyo:"にょ",
+    ha:"は",hi:"ひ",fu:"ふ",hu:"ふ",he:"へ",ho:"ほ",ba:"ば",bi:"び",bu:"ぶ",be:"べ",bo:"ぼ",
+    pa:"ぱ",pi:"ぴ",pu:"ぷ",pe:"ぺ",po:"ぽ",ma:"ま",mi:"み",mu:"む",me:"め",mo:"も",
+    ya:"や",yu:"ゆ",yo:"よ",ra:"ら",ri:"り",ru:"る",re:"れ",ro:"ろ",wa:"わ",wo:"を",nn:"ん",xn:"ん","-":"ー"
+  };
+  const JA_KANJI = {
+    "こんにちは":["今日は"],"ありがとう":["有難う"],"ねこ":["猫","🐱"],"いぬ":["犬","🐶"],
+    "すき":["好き","❤"],"かわいい":["可愛い"],"にほん":["日本"],"にほんご":["日本語"],"おはよう":["お早う"]
+  };
+  function toHira(s) {
+    let out = "", i = 0; s = s.toLowerCase();
+    while (i < s.length) {
+      if (i + 1 < s.length && s[i] === s[i+1] && "kstcpgdbzjfhmyrw".includes(s[i])) { out += "っ"; i++; continue; }
+      if (s[i] === "n" && i + 2 < s.length && s[i+1] === "n" && "aiueoy".includes(s[i+2])) { out += "ん"; i++; continue; }
+      const m3 = RMAP[s.slice(i, i+3)], m2 = RMAP[s.slice(i, i+2)], m1 = RMAP[s[i]];
+      if (m3) { out += m3; i += 3; } else if (m2) { out += m2; i += 2; } else if (m1) { out += m1; i++; }
+      else if (s[i] === "n" && i + 1 < s.length && !"aiueoyn".includes(s[i+1])) { out += "ん"; i++; }
+      else { out += s[i]; i++; }
+    }
+    return out;
+  }
+  const hiraToKata = (s) => [...s].map(c => { const k = c.charCodeAt(0); return (k >= 0x3041 && k <= 0x3096) ? String.fromCharCode(k + 0x60) : c; }).join("");
+
+  // Compact Pinyin sample dict matching Android PinyinEngine
+  const PY = {
+    nihao:["你好"],xiexie:["谢谢"],woaini:["我爱你"],xihuan:["喜欢"],wanan:["晚安"],keai:["可爱"],
+    xiaomao:["小猫","🐱"],haha:["哈哈"],baha:["巴哈"],ba:["吧","把","八","爸","巴"],ha:["哈"],
+    wo:["我"],ni:["你"],ta:["他","她","它"],hao:["好"],de:["的","得","地"],ma:["吗","妈"],mao:["猫"],
+    gou:["狗"],ai:["爱"],zhong:["中"],guo:["国"],ri:["日"],han:["韩"],yu:["语"],bu:["不"],shi:["是"]
+  };
+
+  let composing = "";
+  let rawPreview = "";
+  let candidates = [];
+  let composingLenInBox = 0;
+  const outputEl = document.getElementById("output");
+
+  function syncBox(commit = "", compText = "", cands = [], preview = "") {
+    if (composingLenInBox > 0 && outputEl.value.length >= composingLenInBox) {
+      outputEl.value = outputEl.value.slice(0, -composingLenInBox);
+      composingLenInBox = 0;
+    }
+    if (commit) outputEl.value += commit;
+    if (compText) { outputEl.value += compText; composingLenInBox = compText.length; }
+    composing = compText;
+    rawPreview = preview || compText;
+    candidates = cands;
+  }
+
+  function handleKeyText(ch) {
+    const mode = config.typing.inputMode;
+    if (mode === "VI_TELEX" && /^[a-zA-Z]$/.test(ch)) {
+      const next = applyTelex(composing, ch);
+      syncBox("", next, [next], next);
+    } else if (mode === "EN_QWERTY" && /^[a-zA-Z]$/.test(ch)) {
+      const next = composing + ch;
+      syncBox("", next, [next], next);
+    } else if (mode === "ZH_PINYIN" && /^[a-zA-Z]$/.test(ch)) {
+      const next = (rawPreview + ch).toLowerCase();
+      const set = new Set(PY[next] || []);
+      Object.entries(PY).forEach(([k, v]) => { if (k.startsWith(next) && k !== next) set.add(v[0]); });
+      const list = set.size ? [...set].slice(0, 8) : [next];
+      syncBox("", next, list, next);
+    } else if (mode === "JA_ROMAJI" && /^[a-zA-Z-]$/.test(ch)) {
+      const raw = (rawPreview + ch).toLowerCase();
+      const hira = toHira(raw);
+      const cands = [hira, ...(JA_KANJI[hira] || []), hiraToKata(hira)].filter((v, i, a) => v && a.indexOf(v) === i);
+      syncBox("", hira, cands, raw);
+    } else if (mode === "KO_HANGUL" && /[ㄱ-ㅣ]/.test(ch)) {
+      const [comm, compText] = hStep(ch);
+      syncBox(comm, compText, compText ? [compText] : [], compText);
+    } else {
+      flushComposer(ch);
+    }
+  }
+  function flushComposer(extra = "") {
+    const mode = config.typing.inputMode;
+    let out = composing;
+    if (mode === "ZH_PINYIN" && candidates.length) out = candidates[0];
+    if (mode === "KO_HANGUL") hReset();
+    syncBox(out + extra, "", [], "");
+  }
+
+  // --- Procedural Web Audio API sounds ---
+  function playSound(isAccent = false) {
+    if (!config.typing.soundEnabled || config.typing.soundVolume <= 0.01) return;
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    const vol = config.typing.soundVolume * 0.25;
+    const pack = config.typing.soundPack;
+
+    if (pack === "POP") {
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(620, now);
+      osc.frequency.exponentialRampToValueAtTime(210, now + 0.045);
+      gain.gain.setValueAtTime(vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.048);
+    } else if (pack === "SOFT") {
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(280, now);
+      osc.frequency.exponentialRampToValueAtTime(120, now + 0.038);
+      gain.gain.setValueAtTime(vol * 0.85, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.042);
+    } else if (pack === "MECHANICAL") {
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(380, now);
+      osc.frequency.exponentialRampToValueAtTime(150, now + 0.03);
+      gain.gain.setValueAtTime(vol * 0.9, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.034);
+    } else {
+      osc.type = "sine";
+      const start = isAccent ? 660 : 520;
+      const end = isAccent ? 1040 : 720;
+      osc.frequency.setValueAtTime(start, now);
+      osc.frequency.exponentialRampToValueAtTime(end, now + 0.055);
+      gain.gain.setValueAtTime(vol * 0.8, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.062);
+    }
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(now); osc.stop(now + 0.07);
+  }
+
+  // --- Canvas Keyboard + Mascot Physics ---
+  const canvas = document.getElementById("kb");
+  const ctx = canvas.getContext("2d");
+  let geo = null;
+  let pressedKey = null;
+  let candRects = [];
+  let deleteTimer = null;
+  let deleteCount = 0;
+
+  const mascot = {
+    left: { active: false, tx: 0, ty: 0, x: 0, y: 0, hold: 0, touch: false },
+    right: { active: false, tx: 0, ty: 0, x: 0, y: 0, hold: 0, touch: false },
+    nextLeft: true,
+    lookTx: 0, lookTy: 0, lookX: 0, lookY: 0,
+    idle: 0, blinkTimer: 2600, blink: 0,
+    annoyed: false, shake: 0, combo: 0, comboFade: 0,
+    stamps: []
+  };
+
+  function triggerMascot(x, y, isDeleteHold = false) {
+    if (!config.mascot.enabled) return;
+    mascot.idle = 0; mascot.blink = 0;
+    const ax = geo.mascotX, ay = geo.mascotY;
+    const useLeft = isDeleteHold ? (x < ax - 80) : (x < ax - 45 ? true : x > ax + 45 ? false : (mascot.nextLeft = !mascot.nextLeft));
+    const arm = useLeft ? mascot.left : mascot.right;
+    if (!arm.active) { arm.x = ax + (useLeft ? -16 : 16); arm.y = ay + 28; }
+    arm.active = true; arm.tx = x; arm.ty = y; arm.hold = isDeleteHold ? 220 : 150; arm.touch = isDeleteHold;
+
+    const dx = x - ax, dy = y - ay, dist = Math.hypot(dx, dy) || 1;
+    mascot.lookTx = Math.max(-1, Math.min(1, dx / dist));
+    mascot.lookTy = Math.max(-0.4, Math.min(1, dy / dist));
+
+    if (!isDeleteHold && config.mascot.pawPrintStyle !== "NONE") {
+      mascot.stamps.push({
+        x: x + (Math.random() - 0.5) * 14,
+        y: y + (Math.random() - 0.5) * 10,
+        age: 0, life: 1300 + Math.random() * 350,
+        rot: (Math.random() - 0.5) * 0.75,
+        scale: 0.88 + Math.random() * 0.25,
+        style: config.mascot.pawPrintStyle
+      });
+      if (mascot.stamps.length > 32) mascot.stamps.shift();
+    }
+  }
+
+  function buildGeometry(w) {
+    const l = config.layout;
+    const tbH = l.showToolbar ? l.toolbarHeightDp : 0;
+    const numH = l.showNumberRow ? 36 : 0;
+    const utilH = l.showUtilityRow ? 38 : 0;
+    const totalH = tbH + l.keyboardHeightDp + numH + utilH + l.bottomPaddingDp;
+
+    const rows = [];
+    if (l.showNumberRow && page === "ALPHA") {
+      rows.push([..."1234567890"].map(c => ({ id: "n_"+c, label: c, out: c, type: "CHAR", w: 1 })));
+    }
+    if (page === "ALPHA") {
+      if (config.typing.inputMode === "KO_HANGUL") {
+        rows.push([...(shifted ? "ㅃㅉㄸㄲㅆㅛㅕㅑㅒㅖ" : "ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ")].map(c => ({ id: "k_"+c, label: c, out: c, type: "CHAR", w: 1 })));
+        rows.push([{ spacer: true, w: .45 }, ..."ㅁㄴㅇㄹㅎㅗㅓㅏㅣ".split("").map(c => ({ id: "k_"+c, label: c, out: c, type: "CHAR", w: 1 })), { spacer: true, w: .45 }]);
+        rows.push([{ id: "shift", label: "⇧", type: "SHIFT", w: 1.45, mod: true }, ..."ㅋㅌㅊㅍㅠㅜㅡ".split("").map(c => ({ id: "k_"+c, label: c, out: c, type: "CHAR", w: 1 })), { id: "bs", label: "⌫", type: "BS", w: 1.45, mod: true }]);
+      } else {
+        rows.push([..."qwertyuiop"].map(c => ({ id: c, label: shifted ? c.toUpperCase() : c, out: shifted ? c.toUpperCase() : c, type: "CHAR", w: 1 })));
+        rows.push([{ spacer: true, w: .45 }, ..."asdfghjkl".split("").map(c => ({ id: c, label: shifted ? c.toUpperCase() : c, out: shifted ? c.toUpperCase() : c, type: "CHAR", w: 1 })), { spacer: true, w: .45 }]);
+        rows.push([{ id: "shift", label: "⇧", type: "SHIFT", w: 1.45, mod: true }, ..."zxcvbnm".split("").map(c => ({ id: c, label: shifted ? c.toUpperCase() : c, out: shifted ? c.toUpperCase() : c, type: "CHAR", w: 1 })), { id: "bs", label: "⌫", type: "BS", w: 1.45, mod: true }]);
+      }
+    } else {
+      rows.push([..."1234567890"].map(c => ({ id: "s_"+c, label: c, out: c, type: "CHAR", w: 1 })));
+      rows.push([..."@#$%&-+()"].map(c => ({ id: "s_"+c, label: c, out: c, type: "CHAR", w: 1 })));
+      rows.push([{ id: "abc", label: "ABC", type: "ALPHA", w: 1.45, mod: true }, ..."*\"':;!?".split("").map(c => ({ id: "s_"+c, label: c, out: c, type: "CHAR", w: 1 })), { id: "bs", label: "⌫", type: "BS", w: 1.45, mod: true }]);
+    }
+    const curModeIdx = MODES.findIndex(m => m.id === config.typing.inputMode);
+    const curMode = MODES[curModeIdx] || MODES[0];
+    const nextMode = MODES[(curModeIdx + 1) % MODES.length];
+    const bottom = [
+      { id: "sym", label: page === "ALPHA" ? "123" : "ABC", type: page === "ALPHA" ? "SYM" : "ALPHA", w: 1.55, mod: true },
+      { id: "comma", label: ",", out: ",", type: "CHAR", w: 1 },
+      { id: "space", label: curMode.title, out: " ", type: "SPACE", w: l.showLanguageKey ? 3.7 : 4.8 }
+    ];
+    if (l.showLanguageKey) bottom.push({ id: "lang", label: `${curMode.label}/${nextMode.label}`, type: "LANG", w: 1.25, mod: true });
+    bottom.push({ id: "dot", label: ".", out: ".", type: "CHAR", w: 1 });
+    bottom.push({ id: "enter", label: "Gửi", type: "ENTER", w: 1.9, accent: true });
+    rows.push(bottom);
+
+    const hPad = l.horizontalPaddingDp, gx = l.keyGapXDp, gy = l.keyGapYDp;
+    const keysTop = tbH + gy * 0.6;
+    const keysBot = totalH - l.bottomPaddingDp - utilH - gy * 0.4;
+    const usableH = Math.max(40, keysBot - keysTop - gy * (rows.length - 1));
+    const rowWeights = rows.map((_, i) => i === rows.length - 1 ? l.bottomRowScale : 1);
+    const rowWSum = rowWeights.reduce((a, b) => a + b, 0);
+
+    const keys = [];
+    let cy = keysTop;
+    rows.forEach((row, ri) => {
+      const rh = usableH * (rowWeights[ri] / rowWSum);
+      const tw = row.reduce((a, k) => a + k.w, 0);
+      const vis = row.filter(k => !k.spacer).length;
+      const uw = Math.max(40, w - hPad * 2 - gx * (vis - 1));
+      let cx = hPad;
+      const lastVis = row.map((k, i) => k.spacer ? -1 : i).filter(i => i >= 0).pop();
+      row.forEach((k, idx) => {
+        const kw = uw * (k.w / tw);
+        if (k.spacer) cx += kw;
+        else {
+          const right = idx === lastVis ? w - hPad : cx + kw;
+          keys.push({ spec: k, x: cx, y: cy, w: Math.max(4, right - cx), h: rh });
+          cx = right + gx;
+        }
+      });
+      cy += rh + gy;
+    });
+
+    if (l.showUtilityRow) {
+      const ut = totalH - l.bottomPaddingDp - utilH;
+      keys.push({ spec: { id: "globe", label: "🌐", type: "LANG", util: true }, x: hPad + 6, y: ut, w: 36, h: 34 });
+      keys.push({ spec: { id: "dark", label: "◐", type: "DARK", util: true }, x: w - hPad - 42, y: ut, w: 36, h: 34 });
+    }
+
+    return {
+      w, h: totalH, tbH, keysTop, keysBot, bottomPad: l.bottomPaddingDp, keys,
+      mascotX: Math.max(28, Math.min(w - 28, w * config.mascot.positionRatio)),
+      mascotY: tbH > 0 ? tbH - 2 : keysTop
+    };
+  }
+
+  function resizeCanvas() {
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.parentElement.clientWidth || 384;
+    geo = buildGeometry(w);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(geo.h * dpr);
+    canvas.style.height = geo.h + "px";
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function roundRect(x, y, w, h, r, topOnly = false) {
+    r = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    if (topOnly) {
+      ctx.lineTo(x + w, y + h);
+      ctx.lineTo(x, y + h);
+    } else {
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    }
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  function drawPawShape(size, style) {
+    if (style === "PAW") {
+      ctx.beginPath(); ctx.ellipse(0, size * 0.25, size * 0.48, size * 0.36, 0, 0, Math.PI * 2); ctx.fill();
+      [[-0.56,-0.25,0.22],[-0.2,-0.55,0.23],[0.2,-0.55,0.23],[0.56,-0.25,0.22]].forEach(([dx,dy,dr]) => {
+        ctx.beginPath(); ctx.arc(dx*size, dy*size, dr*size, 0, Math.PI * 2); ctx.fill();
+      });
+    } else if (style === "HEART") {
+      const s = size * 0.68;
+      ctx.beginPath(); ctx.moveTo(0, s * 0.85);
+      ctx.bezierCurveTo(-s*1.15, s*0.1, -s*1.05, -s*0.95, 0, -s*0.35);
+      ctx.bezierCurveTo(s*1.05, -s*0.95, s*1.15, s*0.1, 0, s*0.85);
+      ctx.fill();
+    } else if (style === "STAR") {
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = -Math.PI/2 + i * Math.PI/5, r = i % 2 === 0 ? size*0.82 : size*0.36;
+        if (i === 0) ctx.moveTo(Math.cos(a)*r, Math.sin(a)*r); else ctx.lineTo(Math.cos(a)*r, Math.sin(a)*r);
+      }
+      ctx.closePath(); ctx.fill();
+    } else if (style === "DOT") {
+      ctx.beginPath(); ctx.arc(0, 0, size * 0.55, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  function drawMascot() {
+    if (!config.mascot.enabled) return;
+    const m = config.mascot, s = m.scale;
+    const shake = (mascot.annoyed && m.annoyedOnDeleteHold) ? Math.sin(mascot.shake) * 2.2 * s : 0;
+    const cx = geo.mascotX + shake, cy = geo.mascotY - 12 * s;
+    const bodyCss = toCssColor(m.bodyColor), innerCss = toCssColor(m.innerEarColor);
+
+    const drawArm = (arm, sxOff) => {
+      const sx = cx + sxOff * s, sy = cy + 6 * s;
+      const ext = arm.active && m.elasticPawEnabled;
+      const tx = ext ? arm.x : cx + (sxOff * 0.9) * s;
+      const ty = ext ? arm.y : cy + 30 * s;
+      ctx.strokeStyle = bodyCss; ctx.lineWidth = 10.5 * s; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(tx, ty); ctx.stroke();
+      if (ext) {
+        ctx.fillStyle = innerCss;
+        ctx.beginPath(); ctx.arc(tx, ty, 3.0 * s, 0, Math.PI * 2); ctx.fill();
+      }
+    };
+    drawArm(mascot.left, -10);
+    drawArm(mascot.right, 10);
+
+    // Body stub
+    ctx.fillStyle = bodyCss;
+    roundRect(cx - 19*s, cy - 2*s, 38*s, 22*s, 12*s); ctx.fill();
+
+    if (customMascotImg) {
+      ctx.drawImage(customMascotImg, cx - 22*s, cy - 38*s, 44*s, 44*s);
+      return;
+    }
+
+    const hy = cy - 6 * s;
+    const tri = (x1,y1,x2,y2,x3,y3,col) => {
+      ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.lineTo(x3,y3); ctx.closePath(); ctx.fill();
+    };
+    if (m.species === "CAT" || m.species === "SHIBA" || m.species === "FOX") {
+      const tip = m.species === "FOX" ? 27 : 24, out = m.species === "FOX" ? 22 : 18;
+      tri(cx-out*s, hy-2*s, cx-(out-2)*s, hy-tip*s, cx-4*s, hy-11*s, bodyCss);
+      tri(cx+out*s, hy-2*s, cx+(out-2)*s, hy-tip*s, cx+4*s, hy-11*s, bodyCss);
+      tri(cx-(out-3)*s, hy-5*s, cx-(out-4)*s, hy-(tip-5)*s, cx-7*s, hy-11*s, innerCss);
+      tri(cx+(out-3)*s, hy-5*s, cx+(out-4)*s, hy-(tip-5)*s, cx+7*s, hy-11*s, innerCss);
+    } else if (m.species === "BUNNY") {
+      ctx.fillStyle = bodyCss;
+      roundRect(cx-15*s, hy-35*s, 11*s, 29*s, 6*s); ctx.fill();
+      roundRect(cx+4*s, hy-35*s, 11*s, 29*s, 6*s); ctx.fill();
+      ctx.fillStyle = innerCss;
+      roundRect(cx-12*s, hy-30*s, 5*s, 21*s, 3*s); ctx.fill();
+      roundRect(cx+7*s, hy-30*s, 5*s, 21*s, 3*s); ctx.fill();
+    } else if (m.species === "BEAR") {
+      ctx.fillStyle = bodyCss;
+      ctx.beginPath(); ctx.arc(cx-14*s, hy-14*s, 8.5*s, 0, Math.PI*2); ctx.arc(cx+14*s, hy-14*s, 8.5*s, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = innerCss;
+      ctx.beginPath(); ctx.arc(cx-14*s, hy-14*s, 4.8*s, 0, Math.PI*2); ctx.arc(cx+14*s, hy-14*s, 4.8*s, 0, Math.PI*2); ctx.fill();
+    } else if (m.species === "FROG") {
+      ctx.fillStyle = bodyCss;
+      ctx.beginPath(); ctx.arc(cx-11*s, hy-13*s, 8.5*s, 0, Math.PI*2); ctx.arc(cx+11*s, hy-13*s, 8.5*s, 0, Math.PI*2); ctx.fill();
+    }
+
+    ctx.fillStyle = bodyCss;
+    ctx.beginPath(); ctx.ellipse(cx, hy, 21*s, 15.5*s, 0, 0, Math.PI*2); ctx.fill();
+    if (toColorInput(m.bodyColor).toUpperCase() === "#FFFFFF") {
+      ctx.strokeStyle = "rgba(0,0,0,0.16)"; ctx.lineWidth = 1.2; ctx.stroke();
+    }
+    if (m.species === "SHIBA" || m.species === "BEAR") {
+      ctx.fillStyle = innerCss;
+      ctx.beginPath(); ctx.ellipse(cx, hy + 7*s, (m.species==="SHIBA"?12:9)*s, 6*s, 0, 0, Math.PI*2); ctx.fill();
+    }
+
+    const eox = (m.species === "FROG" ? 11 : 8.8) * s;
+    const eoy = (m.species === "FROG" ? -11 : -1.5) * s;
+    const er = (m.species === "FROG" ? 5.5 : 4.9) * s;
+    const lx = m.eyeTrackingEnabled ? mascot.lookX * 1.9 * s : 0;
+    const ly = m.eyeTrackingEnabled ? mascot.lookY * 1.5 * s : 0;
+
+    if (mascot.annoyed && m.annoyedOnDeleteHold) {
+      ctx.strokeStyle = toCssColor(m.eyeColor); ctx.lineWidth = 2.4 * s; ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(cx - eox - 4.5*s, hy + eoy - 2.5*s); ctx.lineTo(cx - eox + 3.5*s, hy + eoy + 1.5*s);
+      ctx.moveTo(cx + eox + 4.5*s, hy + eoy - 2.5*s); ctx.lineTo(cx + eox - 3.5*s, hy + eoy + 1.5*s);
+      ctx.stroke();
+      ctx.fillStyle = toCssColor(m.eyeColor);
+      ctx.beginPath(); ctx.arc(cx-eox, hy+eoy+2.8*s, 2*s, 0, Math.PI*2); ctx.arc(cx+eox, hy+eoy+2.8*s, 2*s, 0, Math.PI*2); ctx.fill();
+    } else if (mascot.blink > 0.72) {
+      ctx.strokeStyle = toCssColor(m.eyeColor); ctx.lineWidth = 2.2 * s;
+      ctx.beginPath();
+      ctx.moveTo(cx - eox - 4*s, hy + eoy); ctx.lineTo(cx - eox + 4*s, hy + eoy);
+      ctx.moveTo(cx + eox - 4*s, hy + eoy); ctx.lineTo(cx + eox + 4*s, hy + eoy);
+      ctx.stroke();
+    } else {
+      const sy = Math.max(0.3, 1 - mascot.blink * 0.65);
+      [-1, 1].forEach(dir => {
+        ctx.fillStyle = toCssColor(m.eyeColor);
+        ctx.beginPath(); ctx.ellipse(cx + dir*eox, hy + eoy, er, er*sy, 0, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = toCssColor(m.pupilColor);
+        ctx.beginPath(); ctx.arc(cx + dir*eox + lx, hy + eoy + ly*sy, er * 0.5 * Math.max(0.6, sy), 0, Math.PI*2); ctx.fill();
+      });
+    }
+    if (m.showCheeks) {
+      ctx.fillStyle = toCssColor(m.cheekColor); ctx.globalAlpha = 0.72;
+      ctx.beginPath(); ctx.ellipse(cx-13.5*s, hy+5*s, 3.6*s, 2.2*s, 0, 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(cx+13.5*s, hy+5*s, 3.6*s, 2.2*s, 0, 0, Math.PI*2); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    if (m.species !== "CAT" && m.species !== "FROG") {
+      ctx.fillStyle = "#3A2A24"; ctx.beginPath(); ctx.arc(cx, hy + 4.2*s, 2.1*s, 0, Math.PI*2); ctx.fill();
+    }
+  }
+
+  let lastTs = 0;
+  function frame(ts) {
+    const dt = lastTs ? Math.min(50, ts - lastTs) : 16; lastTs = ts;
+    mascot.idle += dt;
+    const lf = 1 - Math.exp(-dt / 32), lr = 1 - Math.exp(-dt / 65);
+    [["left", -16], ["right", 16]].forEach(([k, off]) => {
+      const a = mascot[k], rx = geo.mascotX + off, ry = geo.mascotY + 26;
+      if (!a.active) return;
+      if (a.touch || a.hold > 0) {
+        if (!a.touch) a.hold -= dt;
+        a.x += (a.tx - a.x) * lf; a.y += (a.ty - a.y) * lf;
+      } else {
+        a.x += (rx - a.x) * lr; a.y += (ry - a.y) * lr;
+        if (Math.hypot(a.x - rx, a.y - ry) < 2) a.active = false;
+      }
+    });
+    if (!mascot.left.active && !mascot.right.active && !mascot.annoyed) { mascot.lookTx = 0; mascot.lookTy = 0; }
+    mascot.lookX += (mascot.lookTx - mascot.lookX) * (1 - Math.exp(-dt / 55));
+    mascot.lookY += (mascot.lookTy - mascot.lookY) * (1 - Math.exp(-dt / 55));
+    mascot.shake = mascot.annoyed ? mascot.shake + dt * 0.045 : 0;
+    if (mascot.comboFade > 0) mascot.comboFade = Math.max(0, mascot.comboFade - dt);
+    if (config.mascot.idleBlinkEnabled && !mascot.annoyed) {
+      mascot.blinkTimer -= dt;
+      if (mascot.blinkTimer <= 0) mascot.blinkTimer = 2400 + Math.random() * 2400;
+      const tgt = mascot.blinkTimer > 2240 ? 1 : mascot.idle > 5500 ? 0.55 : 0;
+      mascot.blink += (tgt - mascot.blink) * (1 - Math.exp(-dt / 40));
+    } else mascot.blink = 0;
+    mascot.stamps.forEach(st => st.age += dt);
+    mascot.stamps = mascot.stamps.filter(st => st.age < st.life);
+
+    render();
+    requestAnimationFrame(frame);
+  }
+
+  function render() {
+    const c = config.colors, l = config.layout;
+    ctx.clearRect(0, 0, geo.w, geo.h);
+
+    // Panel
+    ctx.fillStyle = toCssColor(c.keyboardBg);
+    roundRect(0, 0, geo.w, geo.h, l.panelCornerRadiusDp, true);
+    ctx.fill();
+
+    // Toolbar
+    if (geo.tbH > 0) {
+      ctx.save();
+      roundRect(0, 0, geo.w, geo.h, l.panelCornerRadiusDp, true);
+      ctx.clip();
+      ctx.fillStyle = toCssColor(c.toolbarBg);
+      ctx.fillRect(0, 0, geo.w, geo.tbH);
+      ctx.restore();
+
+      candRects = [];
+      if (candidates.length || rawPreview) {
+        let cx = 10;
+        const maxR = geo.mascotX - 36;
+        if (rawPreview && candidates[0] !== rawPreview) {
+          ctx.fillStyle = toCssColor(c.toolbarIconColor); ctx.globalAlpha = 0.7;
+          ctx.font = "11px system-ui"; ctx.textAlign = "left"; ctx.textBaseline = "top";
+          ctx.fillText(rawPreview, cx, 4); ctx.globalAlpha = 1;
+        }
+        const cy = geo.tbH * 0.5 + (rawPreview && candidates[0] !== rawPreview ? 6 : 0);
+        candidates.forEach((word, i) => {
+          ctx.font = "15px system-ui";
+          const w = Math.max(38, ctx.measureText(word).width + 20);
+          if (cx + w > maxR && i > 0) return;
+          const r = { word, x: cx, y: cy - 13, w, h: 26 };
+          candRects.push(r);
+          if (i === 0) {
+            ctx.fillStyle = toCssColor(c.composingPillBg);
+            roundRect(r.x, r.y, r.w, r.h, 13); ctx.fill();
+            ctx.fillStyle = toCssColor(c.composingPillText);
+          } else {
+            ctx.fillStyle = toCssColor(c.toolbarIconColor);
+          }
+          ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillText(word, r.x + r.w / 2, r.y + r.h / 2 + 1);
+          cx += w + 8;
+        });
+      } else {
+        const icons = ["⌨", "🐱", "Aa", "(•ᴗ•)", "123", "◐", "⚙"];
+        const step = (geo.w - 16) / icons.length;
+        ctx.fillStyle = toCssColor(c.toolbarIconColor);
+        ctx.font = "15px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        icons.forEach((ic, i) => {
+          const ix = 8 + step * i + step / 2;
+          if (config.mascot.enabled && Math.abs(ix - geo.mascotX) < 26) return;
+          if (i === 0) {
+            ctx.fillStyle = toCssColor(c.accentBg) + "28";
+            ctx.beginPath(); ctx.arc(ix, geo.tbH / 2, 15, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = toCssColor(c.accentBg);
+          } else ctx.fillStyle = toCssColor(c.toolbarIconColor);
+          ctx.fillText(ic, ix, geo.tbH / 2 + 1);
+        });
+      }
+    }
+
+    // Keys
+    geo.keys.forEach(kr => {
+      const k = kr.spec;
+      if (k.util) {
+        ctx.fillStyle = toCssColor(c.toolbarIconColor);
+        ctx.font = "18px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(k.label, kr.x + kr.w/2, kr.y + kr.h/2 + 1);
+        return;
+      }
+      const isP = pressedKey && pressedKey.spec.id === k.id;
+      const py = isP ? 1.5 : 0;
+      if (l.keyElevationDp > 0.2 && !isP) {
+        ctx.fillStyle = toCssColor(c.shadowColor);
+        roundRect(kr.x, kr.y + l.keyElevationDp, kr.w, kr.h, l.keyCornerRadiusDp); ctx.fill();
+      }
+      ctx.fillStyle = k.accent ? toCssColor(isP ? c.accentPressedBg : c.accentBg)
+        : k.mod ? toCssColor(isP ? c.modifierKeyPressedBg : c.modifierKeyBg)
+        : toCssColor(isP ? c.keyPressedBg : c.keyBg);
+      roundRect(kr.x, kr.y + py, kr.w, kr.h, l.keyCornerRadiusDp); ctx.fill();
+      if (l.keyBorderWidthDp > 0.1) {
+        ctx.strokeStyle = toCssColor(c.borderColor); ctx.lineWidth = l.keyBorderWidthDp; ctx.stroke();
+      }
+      if (k.type === "SHIFT" && shifted) {
+        ctx.fillStyle = toCssColor(c.accentBg);
+        ctx.beginPath(); ctx.arc(kr.x + kr.w/2, kr.y + 6 + py, 2.5, 0, Math.PI*2); ctx.fill();
+      }
+      ctx.fillStyle = k.accent ? toCssColor(c.accentText) : k.mod ? toCssColor(c.modifierKeyText) : toCssColor(c.keyText);
+      const fs = (k.type === "SPACE" || k.type === "LANG" || k.type === "SYM" || k.type === "ALPHA") ? Math.max(11, l.keyTextSizeSp * 0.66)
+        : k.type === "ENTER" ? Math.max(13, l.keyTextSizeSp * 0.78) : l.keyTextSizeSp;
+      ctx.font = `${k.accent ? "700" : "500"} ${fs}px system-ui`;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(k.label, kr.x + kr.w/2, kr.y + kr.h/2 + py + 1);
+    });
+
+    // Chin indicator
+    if (geo.bottomPad >= 12) {
+      ctx.fillStyle = "rgba(0,0,0,0.16)";
+      roundRect(geo.w/2 - 48, geo.h - Math.min(geo.bottomPad*0.42, 10) - 2, 96, 4, 2);
+      ctx.fill();
+    }
+
+    // Stamps
+    if (config.mascot.enabled && config.mascot.pawPrintStyle !== "NONE") {
+      mascot.stamps.forEach(st => {
+        const t = st.age / st.life;
+        const a = (t < 0.12 ? t / 0.12 : 1 - t) * config.mascot.pawPrintOpacity;
+        if (a <= 0.01) return;
+        ctx.save(); ctx.translate(st.x, st.y); ctx.rotate(st.rot);
+        ctx.globalAlpha = a; ctx.fillStyle = toCssColor(config.mascot.pawPrintColor);
+        drawPawShape(11 * config.mascot.pawPrintSizeScale * st.scale, st.style);
+        ctx.restore();
+      });
+    }
+
+    drawMascot();
+
+    // Combo counter
+    if (config.mascot.showDeleteComboCounter && mascot.comboFade > 0 && mascot.combo >= 2) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, mascot.comboFade / 400);
+      ctx.fillStyle = toCssColor(c.comboCounterText);
+      ctx.font = "700 14px system-ui"; ctx.textAlign = "center";
+      ctx.fillText(`×${mascot.combo}`, Math.max(30, geo.mascotX - 42), Math.max(18, geo.tbH * 0.4));
+      ctx.restore();
+    }
+
+    // Key popup
+    if (l.showKeyPopup && pressedKey && pressedKey.spec.type === "CHAR") {
+      const k = pressedKey, pw = Math.max(k.w * 1.18, 40), ph = k.h * 1.18;
+      const px = Math.max(4, Math.min(geo.w - pw - 4, k.x + k.w/2 - pw/2));
+      const py = Math.max(4, k.y - ph - 6);
+      ctx.fillStyle = toCssColor(c.shadowColor);
+      roundRect(px, py + 3, pw, ph, 12); ctx.fill();
+      ctx.fillStyle = toCssColor(c.popupBg);
+      roundRect(px, py, pw, ph, 12); ctx.fill();
+      ctx.fillStyle = toCssColor(c.popupText);
+      ctx.font = `600 ${l.keyTextSizeSp + 7}px system-ui`;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(k.spec.label, px + pw/2, py + ph/2 + 1);
+    }
+  }
+
+  function pointerPos(e) {
+    const r = canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+  function hitKey(x, y) {
+    const exact = geo.keys.find(k => x >= k.x && x <= k.x + k.w && y >= k.y && y <= k.y + k.h);
+    if (exact) return exact;
+    if (y < geo.keysTop - 6 || y > geo.keysBot + 6) return null;
+    let best = null, bd = Infinity;
+    geo.keys.forEach(k => {
+      const cx = Math.max(k.x, Math.min(k.x + k.w, x)), cy = Math.max(k.y, Math.min(k.y + k.h, y));
+      const d = (x - cx) ** 2 + (y - cy) ** 2;
+      if (d < bd) { bd = d; best = k; }
+    });
+    return best;
+  }
+  function doBackspace(isRepeat = false) {
+    const mode = config.typing.inputMode;
+    if (mode === "KO_HANGUL" && hBack()) {
+      const compText = hComp();
+      syncBox("", compText, compText ? [compText] : [], compText);
+    } else if (mode === "JA_ROMAJI" && rawPreview.length) {
+      const raw = rawPreview.slice(0, -1);
+      if (!raw) syncBox("", "", [], "");
+      else { const hira = toHira(raw); syncBox("", hira, [hira, ...(JA_KANJI[hira]||[]), hiraToKata(hira)], raw); }
+    } else if (composing.length) {
+      const next = composing.slice(0, -1);
+      if (!next) syncBox("", "", [], "");
+      else if (mode === "ZH_PINYIN") syncBox("", next, PY[next] || [next], next);
+      else syncBox("", next, [next], next);
+    } else if (outputEl.value.length) {
+      outputEl.value = outputEl.value.slice(0, -1);
+    }
+    if (isRepeat && pressedKey) {
+      mascot.annoyed = true;
+      mascot.combo = deleteCount;
+      mascot.comboFade = 1100;
+      triggerMascot(pressedKey.x + pressedKey.w/2, pressedKey.y + pressedKey.h/2, true);
+    }
+  }
+
+  canvas.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    const { x, y } = pointerPos(e);
+    const cand = candRects.find(r => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
+    if (cand) {
+      hReset(); syncBox(cand.word, "", [], ""); playSound(true); return;
+    }
+    const hit = hitKey(x, y);
+    if (!hit) return;
+    pressedKey = hit;
+    playSound(!!hit.spec.accent);
+    if (!hit.spec.util) triggerMascot(hit.x + hit.w/2, hit.y + hit.h/2, false);
+    if (hit.spec.type === "BS") {
+      deleteCount = 1;
+      doBackspace(false);
+      clearTimeout(deleteTimer);
+      const repeat = () => {
+        if (!pressedKey || pressedKey.spec.type !== "BS") return;
+        deleteCount++;
+        doBackspace(true);
+        playSound(false);
+        deleteTimer = setTimeout(repeat, deleteCount > 18 ? 42 : deleteCount > 8 ? 58 : 85);
+      };
+      deleteTimer = setTimeout(repeat, 340);
+    }
+  });
+  const endPointer = () => {
+    clearTimeout(deleteTimer);
+    if (pressedKey && pressedKey.spec.type !== "BS") {
+      const k = pressedKey.spec;
+      if (k.type === "CHAR") { handleKeyText(k.out); if (shifted) { shifted = false; resizeCanvas(); } }
+      else if (k.type === "SPACE") {
+        if (composing && (config.typing.inputMode === "ZH_PINYIN" || config.typing.inputMode === "JA_ROMAJI")) flushComposer("");
+        else flushComposer(" ");
+      } else if (k.type === "ENTER") { flushComposer("\n"); }
+      else if (k.type === "SHIFT") { shifted = !shifted; resizeCanvas(); }
+      else if (k.type === "SYM") { page = "SYM"; resizeCanvas(); }
+      else if (k.type === "ALPHA") { page = "ALPHA"; resizeCanvas(); }
+      else if (k.type === "LANG") {
+        flushComposer("");
+        const idx = MODES.findIndex(m => m.id === config.typing.inputMode);
+        config.typing.inputMode = MODES[(idx + 1) % MODES.length].id;
+        shifted = false; resizeCanvas(); renderControls();
+      } else if (k.type === "DARK") {
+        const tgt = config.presetId === "midnight_kitty" ? PRESETS[0] : PRESETS[4];
+        applyPreset(tgt);
+      }
+    }
+    pressedKey = null;
+    mascot.annoyed = false;
+    mascot.left.touch = false;
+    mascot.right.touch = false;
+  };
+  canvas.addEventListener("pointerup", endPointer);
+  canvas.addEventListener("pointercancel", endPointer);
+  canvas.addEventListener("pointerleave", () => { if (pressedKey) endPointer(); });
+
+  function applyPreset(p) {
+    config.presetId = p.id;
+    config.colors = { ...p.colors };
+    Object.assign(config.mascot, p.mascot, { customImageFileName: null });
+    if (p.layoutOverride) Object.assign(config.layout, p.layoutOverride);
+    customMascotImg = null;
+    resizeCanvas();
+    renderControls();
+  }
+
+  // --- Studio Controls UI ---
+  const TABS = [
+    { id: "presets", label: "Giao diện" },
+    { id: "colors", label: "Màu sắc" },
+    { id: "layout", label: "Bố cục" },
+    { id: "mascot", label: "Linh vật" },
+    { id: "typing", label: "Ngôn ngữ & Âm" }
+  ];
+  const tabsEl = document.getElementById("tabs");
+  const controlsEl = document.getElementById("controls");
+
+  function renderTabs() {
+    tabsEl.innerHTML = "";
+    TABS.forEach(t => {
+      const b = document.createElement("button");
+      b.className = "tab" + (activeTab === t.id ? " active" : "");
+      b.textContent = t.label;
+      b.onclick = () => { activeTab = t.id; renderTabs(); renderControls(); };
+      tabsEl.appendChild(b);
+    });
+  }
+
+  function addSlider(label, val, min, max, unit, onChange, step = 1) {
+    const div = document.createElement("div"); div.className = "slider-block";
+    const head = document.createElement("div"); head.className = "slider-head";
+    const vSpan = document.createElement("span"); vSpan.className = "slider-val";
+    vSpan.textContent = step < 1 ? `${val.toFixed(2)}${unit}` : `${Math.round(val)} ${unit}`;
+    head.innerHTML = `<span>${label}</span>`; head.appendChild(vSpan);
+    const inp = document.createElement("input");
+    inp.type = "range"; inp.min = min; inp.max = max; inp.step = step; inp.value = val;
+    inp.oninput = () => {
+      const nv = parseFloat(inp.value);
+      vSpan.textContent = step < 1 ? `${nv.toFixed(2)}${unit}` : `${Math.round(nv)} ${unit}`;
+      onChange(nv); resizeCanvas();
+    };
+    div.appendChild(head); div.appendChild(inp); controlsEl.appendChild(div);
+  }
+  function addToggle(label, val, onChange) {
+    const row = document.createElement("div"); row.className = "control-row";
+    row.innerHTML = `<span>${label}</span>`;
+    const inp = document.createElement("input"); inp.type = "checkbox"; inp.checked = val;
+    inp.onchange = () => { onChange(inp.checked); resizeCanvas(); };
+    row.appendChild(inp); controlsEl.appendChild(row);
+  }
+  function addColor(label, val, onChange) {
+    const row = document.createElement("div"); row.className = "control-row";
+    row.innerHTML = `<span>${label}</span>`;
+    const inp = document.createElement("input"); inp.type = "color"; inp.value = toColorInput(val);
+    inp.oninput = () => onChange(toAndroidHex(inp.value, val));
+    row.appendChild(inp); controlsEl.appendChild(row);
+  }
+  function addChips(items, activeId, onPick) {
+    const wrap = document.createElement("div"); wrap.className = "chips";
+    items.forEach(it => {
+      const b = document.createElement("button");
+      b.className = "chip" + (it.id === activeId ? " active" : "");
+      b.textContent = it.label;
+      b.onclick = () => { onPick(it.id); resizeCanvas(); renderControls(); };
+      wrap.appendChild(b);
+    });
+    controlsEl.appendChild(wrap);
+  }
+  function addTitle(txt) {
+    const d = document.createElement("div"); d.className = "group-title"; d.textContent = txt; controlsEl.appendChild(d);
+  }
+
+  function renderControls() {
+    controlsEl.innerHTML = "";
+    if (activeTab === "presets") {
+      addTitle("Bộ giao diện có sẵn");
+      const g = document.createElement("div"); g.className = "preset-grid";
+      PRESETS.forEach(p => {
+        const b = document.createElement("button");
+        b.className = "preset-btn" + (config.presetId === p.id ? " active" : "");
+        b.innerHTML = `<span class="dot" style="background:${p.colors.accentBg}"></span><span>${p.name}</span>`;
+        b.onclick = () => applyPreset(p);
+        g.appendChild(b);
+      });
+      controlsEl.appendChild(g);
+    } else if (activeTab === "colors") {
+      const c = config.colors;
+      addTitle("Nền & phím");
+      addColor("Nền bàn phím", c.keyboardBg, v => { c.keyboardBg = v; config.presetId = "custom"; });
+      addColor("Nền thanh công cụ", c.toolbarBg, v => { c.toolbarBg = v; config.presetId = "custom"; });
+      addColor("Nền phím chữ", c.keyBg, v => { c.keyBg = v; config.presetId = "custom"; });
+      addColor("Phím khi nhấn", c.keyPressedBg, v => { c.keyPressedBg = v; config.presetId = "custom"; });
+      addColor("Màu chữ phím", c.keyText, v => { c.keyText = v; config.presetId = "custom"; });
+      addColor("Phím chức năng", c.modifierKeyBg, v => { c.modifierKeyBg = v; config.presetId = "custom"; });
+      addColor("Chữ phím chức năng", c.modifierKeyText, v => { c.modifierKeyText = v; config.presetId = "custom"; });
+      addColor("Màu nhấn / Nút Gửi", c.accentBg, v => { c.accentBg = v; c.composingPillBg = v; config.presetId = "custom"; });
+      addColor("Chữ nút Gửi", c.accentText, v => { c.accentText = v; c.composingPillText = v; config.presetId = "custom"; });
+      addColor("Màu icon toolbar", c.toolbarIconColor, v => { c.toolbarIconColor = v; config.presetId = "custom"; });
+    } else if (activeTab === "layout") {
+      const l = config.layout;
+      addTitle("Kích thước & khoảng trống");
+      addSlider("Chiều cao bàn phím", l.keyboardHeightDp, 190, 390, "dp", v => l.keyboardHeightDp = v);
+      addSlider("Khoảng trống đáy (chin)", l.bottomPaddingDp, 0, 96, "dp", v => l.bottomPaddingDp = v);
+      addSlider("Lề trái / phải", l.horizontalPaddingDp, 0, 24, "dp", v => l.horizontalPaddingDp = v);
+      addSlider("Chiều cao toolbar", l.toolbarHeightDp, 32, 64, "dp", v => l.toolbarHeightDp = v);
+      addSlider("Tỉ lệ hàng dưới", l.bottomRowScale, 0.8, 1.35, "x", v => l.bottomRowScale = v, 0.05);
+      addTitle("Bo góc & khoảng cách");
+      addSlider("Bo góc phím", l.keyCornerRadiusDp, 0, 32, "dp", v => l.keyCornerRadiusDp = v);
+      addSlider("Bo góc khung trên", l.panelCornerRadiusDp, 0, 32, "dp", v => l.panelCornerRadiusDp = v);
+      addSlider("Khe ngang phím", l.keyGapXDp, 1, 14, "dp", v => l.keyGapXDp = v);
+      addSlider("Khe dọc hàng", l.keyGapYDp, 2, 16, "dp", v => l.keyGapYDp = v);
+      addSlider("Cỡ chữ phím", l.keyTextSizeSp, 12, 26, "sp", v => l.keyTextSizeSp = v);
+      addSlider("Độ bóng đổ", l.keyElevationDp, 0, 8, "dp", v => l.keyElevationDp = v);
+      addSlider("Độ dày viền", l.keyBorderWidthDp, 0, 3, "dp", v => l.keyBorderWidthDp = v, 0.5);
+      addTitle("Bật / tắt thành phần");
+      addToggle("Hiện thanh công cụ", l.showToolbar, v => l.showToolbar = v);
+      addToggle("Hiện hàng số (1–0)", l.showNumberRow, v => l.showNumberRow = v);
+      addToggle("Hiện hàng đáy (🌐 / ◐)", l.showUtilityRow, v => l.showUtilityRow = v);
+      addToggle("Hiện phím chuyển ngôn ngữ", l.showLanguageKey, v => l.showLanguageKey = v);
+      addToggle("Bóng phóng to phím", l.showKeyPopup, v => l.showKeyPopup = v);
+    } else if (activeTab === "mascot") {
+      const m = config.mascot;
+      addTitle("Nhân vật");
+      addToggle("Hiển thị linh vật", m.enabled, v => m.enabled = v);
+      addChips(SPECIES, m.species, id => { m.species = id; customMascotImg = null; m.customImageFileName = null; });
+      const uploadRow = document.createElement("div"); uploadRow.className = "btn-row";
+      const ub = document.createElement("button"); ub.className = "btn primary"; ub.textContent = "Tải ảnh PNG/JPG riêng";
+      const fi = document.createElement("input"); fi.type = "file"; fi.accept = "image/*"; fi.className = "hidden";
+      ub.onclick = () => fi.click();
+      fi.onchange = () => {
+        const f = fi.files[0]; if (!f) return;
+        const img = new Image();
+        img.onload = () => { customMascotImg = img; m.species = "CUSTOM_IMAGE"; m.enabled = true; };
+        img.src = URL.createObjectURL(f);
+      };
+      uploadRow.appendChild(ub); uploadRow.appendChild(fi); controlsEl.appendChild(uploadRow);
+      addTitle("Vị trí & màu sắc");
+      addSlider("Vị trí trái ↔ phải", m.positionRatio * 100, 8, 92, "%", v => m.positionRatio = v / 100);
+      addSlider("Tỉ lệ kích thước", m.scale, 0.5, 1.6, "x", v => m.scale = v, 0.05);
+      addColor("Màu thân & tay", m.bodyColor, v => m.bodyColor = v);
+      addColor("Màu trong tai & đệm", m.innerEarColor, v => m.innerEarColor = v);
+      addColor("Màu mắt", m.eyeColor, v => m.eyeColor = v);
+      addColor("Màu con ngươi", m.pupilColor, v => m.pupilColor = v);
+      addColor("Màu má hồng", m.cheekColor, v => m.cheekColor = v);
+      addTitle("Dấu chân & phản ứng");
+      addChips(PAW_STYLES, m.pawPrintStyle, id => m.pawPrintStyle = id);
+      addColor("Màu dấu chân", m.pawPrintColor, v => m.pawPrintColor = v);
+      addSlider("Độ rõ dấu chân", m.pawPrintOpacity * 100, 10, 100, "%", v => m.pawPrintOpacity = v / 100);
+      addSlider("Kích cỡ dấu chân", m.pawPrintSizeScale, 0.5, 1.8, "x", v => m.pawPrintSizeScale = v, 0.05);
+      addToggle("Tay co giãn vươn tới phím", m.elasticPawEnabled, v => m.elasticPawEnabled = v);
+      addToggle("Mắt liếc theo phím", m.eyeTrackingEnabled, v => m.eyeTrackingEnabled = v);
+      addToggle("Chớp mắt khi chờ", m.idleBlinkEnabled, v => m.idleBlinkEnabled = v);
+      addToggle("Hiện má hồng", m.showCheeks, v => m.showCheeks = v);
+      addToggle("Nhíu mặt khi giữ Xóa", m.annoyedOnDeleteHold, v => m.annoyedOnDeleteHold = v);
+      addToggle("Đếm combo xóa (×N)", m.showDeleteComboCounter, v => m.showDeleteComboCounter = v);
+    } else if (activeTab === "typing") {
+      const t = config.typing;
+      addTitle("Ngôn ngữ (5 bộ gõ sẵn)");
+      addChips(MODES.map(m => ({ id: m.id, label: `${m.label} · ${m.title}` })), t.inputMode, id => {
+        flushComposer(""); t.inputMode = id;
+      });
+      addTitle("Âm thanh");
+      addToggle("Bật tiếng gõ", t.soundEnabled, v => t.soundEnabled = v);
+      addChips(SOUND_PACKS, t.soundPack, id => { t.soundPack = id; playSound(true); });
+      addSlider("Âm lượng", t.soundVolume * 100, 0, 100, "%", v => t.soundVolume = v / 100);
+    }
+  }
+
+  document.getElementById("clearTextBtn").onclick = () => { hReset(); syncBox("", "", [], ""); outputEl.value = ""; };
+  document.getElementById("resetBtn").onclick = () => { config = makeDefaultConfig(); customMascotImg = null; resizeCanvas(); renderControls(); };
+  document.getElementById("exportBtn").onclick = () => {
+    const blob = new Blob([JSON.stringify(config, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "pawboard-config.json";
+    a.click();
+  };
+  document.getElementById("importBtn").onclick = () => document.getElementById("importFile").click();
+  document.getElementById("importFile").onchange = (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    f.text().then(txt => {
+      try {
+        const parsed = JSON.parse(txt);
+        if (parsed && parsed.schemaVersion === 1 && parsed.colors && parsed.layout && parsed.mascot && parsed.typing) {
+          config = parsed; resizeCanvas(); renderControls();
+        } else alert("File JSON không đúng định dạng schemaVersion 1.");
+      } catch (err) { alert("Lỗi JSON: " + err.message); }
+    });
+  };
+
+  window.addEventListener("resize", resizeCanvas);
+  renderTabs();
+  renderControls();
+  resizeCanvas();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
