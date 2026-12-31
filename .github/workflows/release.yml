@@ -1,0 +1,132 @@
+name: Build & Publish SolarBoard Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_notes:
+        description: "Changelog ngắn gọn cho bản cập nhật (tiếng Việt)"
+        required: false
+        default: "Cập nhật SolarBoard tự động từ GitHub Actions."
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android API 35 & Build Tools
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+
+      - name: Restore optional signing keystore from secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p "$HOME/.android"
+            echo "$KEYSTORE_B64" | base64 --decode > "$HOME/.android/debug.keystore"
+            echo "Restored consistent debug.keystore from GitHub Secrets."
+          else
+            echo "No ANDROID_KEYSTORE_BASE64 secret set; Gradle will generate a runner debug keystore."
+          fi
+
+      - name: Run unit tests & build APK
+        run: gradle testDebugUnitTest assembleDebug --no-daemon
+
+      - name: Extract version metadata & APK checksum
+        id: meta
+        run: |
+          VERSION_CODE=$(grep -E "versionCode\s*=\s*[0-9]+" app/build.gradle.kts | head -n1 | grep -oE "[0-9]+")
+          VERSION_NAME=$(grep -E 'versionName\s*=\s*"[^"]+"' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          TAG_NAME="v${VERSION_NAME}"
+          APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
+          APK_NAME="SolarBoard-${TAG_NAME}-debug.apk"
+          cp "$APK_SRC" "$APK_NAME"
+          SHA256=$(sha256sum "$APK_NAME" | awk '{print $1}')
+          SIZE_BYTES=$(stat -c%s "$APK_NAME")
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
+          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+          echo "size_bytes=$SIZE_BYTES" >> "$GITHUB_OUTPUT"
+
+      - name: Generate update manifest JSON
+        env:
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          TAG_NAME: ${{ steps.meta.outputs.tag_name }}
+          APK_NAME: ${{ steps.meta.outputs.apk_name }}
+          SHA256: ${{ steps.meta.outputs.sha256 }}
+          SIZE_BYTES: ${{ steps.meta.outputs.size_bytes }}
+          NOTES_INPUT: ${{ github.event.inputs.release_notes }}
+        run: |
+          export APK_URL="https://github.com/${{ github.repository }}/releases/download/${TAG_NAME}/${APK_NAME}"
+          if [ -n "$NOTES_INPUT" ]; then
+            export CHANGELOG="$NOTES_INPUT"
+          else
+            export CHANGELOG="$(git log -1 --pretty=%s)"
+          fi
+          python3 -c '
+          import json, os
+          data = {
+              "versionCode": int(os.environ["VERSION_CODE"]),
+              "versionName": os.environ["VERSION_NAME"],
+              "apkUrl": os.environ["APK_URL"],
+              "sha256": os.environ["SHA256"],
+              "sizeBytes": int(os.environ["SIZE_BYTES"]),
+              "changelog": os.environ["CHANGELOG"],
+          }
+          for path in ("release/solarboard-update.json", "release/pawboard-update.json"):
+              with open(path, "w", encoding="utf-8") as f:
+                  json.dump(data, f, ensure_ascii=False, indent=2)
+                  f.write("\n")
+          '
+
+      - name: Create / update GitHub Release and attach APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag_name }}
+          name: SolarBoard ${{ steps.meta.outputs.tag_name }}
+          body: |
+            - Version: `${{ steps.meta.outputs.version_name }}` (code `${{ steps.meta.outputs.version_code }}`)
+            - SHA-256: `${{ steps.meta.outputs.sha256 }}`
+            - Size: `${{ steps.meta.outputs.size_bytes }}` bytes
+          files: ${{ steps.meta.outputs.apk_name }}
+          make_latest: true
+
+      - name: Commit updated manifest JSON back to main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add release/solarboard-update.json release/pawboard-update.json
+          if git diff --cached --quiet; then
+            echo "Manifest unchanged."
+          else
+            git commit -m "chore(release): update manifest for ${{ steps.meta.outputs.tag_name }} [skip ci]"
+            git push origin main
+          fi
