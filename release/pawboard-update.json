@@ -1,8 +1,8 @@
 {
-  "versionCode": 4,
-  "versionName": "0.4.0",
+  "versionCode": 5,
+  "versionName": "0.4.1",
   "apkUrl": "https://drive.usercontent.google.com/download?id=1QMrEem5C72ElL4BZdgsxQkgrsN2SVHCn&export=download&confirm=t",
-  "sha256": "5eda0171f5df8afbdfb3153a8ba6430882dab4164105f87056a2c8537a6fe0fb",
-  "sizeBytes": 6203909,
-  "changelog": "Thêm chức năng tự cập nhật ngay trong PawBoard Studio (thanh tiến trình, kiểm tra SHA-256 & packageName, lưu tạm trên Google Drive)."
+  "sha256": "216bdf17eeac6c5764c75476f3a69b0463b7e9cc80e607064d15aef1327aa62c",
+  "sizeBytes": 6204985,
+  "changelog": "Sửa triệt để lỗi lặp lại từ cuối khi bấm nút Gửi của Messenger/Zalo/Telegram (reset composing khi ô nhập bị xóa hoặc không khớp)."
 }

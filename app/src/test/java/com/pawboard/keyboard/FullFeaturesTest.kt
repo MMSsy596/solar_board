@@ -168,4 +168,22 @@ class FullFeaturesTest {
         assertEquals("", after.composingText)
         assertEquals(false, composer.isComposing)
     }
+
+    @Test
+    fun messengerExternalSendResetsStaleComposingBuffer() {
+        val svc = com.pawboard.keyboard.ime.PawBoardService.Companion
+        // Messenger cleared box -> candidatesStart=0, candidatesEnd=0, selection=0
+        assertTrue(svc.shouldResetComposerOnSelection(5, 0, 0, 0, 0))
+        // App removed composing span completely
+        assertTrue(svc.shouldResetComposerOnSelection(5, 5, 5, -1, -1))
+        // Cursor moved outside composing range
+        assertTrue(svc.shouldResetComposerOnSelection(6, 2, 2, 4, 8))
+        // Active valid composing stays intact
+        assertEquals(false, svc.shouldResetComposerOnSelection(5, 6, 6, 3, 6))
+        // Text before cursor no longer ends with stale word "dkdod"
+        assertTrue(svc.shouldResetComposerOnBeforeCursor("dkdod", ""))
+        assertTrue(svc.shouldResetComposerOnBeforeCursor("dkdod", "hi"))
+        assertEquals(false, svc.shouldResetComposerOnBeforeCursor("dkdod", "dkdod"))
+        assertEquals(false, svc.shouldResetComposerOnBeforeCursor("dkdod", null))
+    }
 }

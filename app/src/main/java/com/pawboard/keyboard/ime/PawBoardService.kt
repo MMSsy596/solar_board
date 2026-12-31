@@ -127,7 +127,22 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         pushClipboardAndMediaToView()
     }
 
+    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        if (!restarting && ::composer.isInitialized) {
+            composer.reset()
+        }
+    }
+
+    override fun onFinishInput() {
+        if (::composer.isInitialized) {
+            composer.reset()
+        }
+        super.onFinishInput()
+    }
+
     override fun onFinishInputView(finishingInput: Boolean) {
+        syncComposerWithEditor()
         if (composer.isComposing) {
             val flushed = composer.flush(learn = composer.learningEnabled)
             if (flushed.isNotEmpty()) {
@@ -148,7 +163,14 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         candidatesEnd: Int
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
-        if (composer.isComposing && (candidatesStart < 0 || newSelStart < candidatesStart || newSelEnd > candidatesEnd)) {
+        if (composer.isComposing && shouldResetComposerOnSelection(
+                oldSelStart = oldSelStart,
+                newSelStart = newSelStart,
+                newSelEnd = newSelEnd,
+                candidatesStart = candidatesStart,
+                candidatesEnd = candidatesEnd
+            )
+        ) {
             composer.reset()
             keyboardView?.setComposingState("", emptyList())
         }
@@ -167,12 +189,14 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
 
     // ---- Typing actions ----
     override fun onTextKey(text: String) {
+        syncComposerWithEditor()
         lastSpaceTapMs = 0L
         val wasComposing = composer.isComposing
         applyOutputAction(composer.processTextKey(text), wasComposing)
     }
 
     override fun onSpace() {
+        syncComposerWithEditor()
         val now = System.currentTimeMillis()
         val ic = currentInputConnection
         if (currentConfig.typing.doubleSpacePeriod &&
@@ -195,6 +219,7 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
     }
 
     override fun onBackspace(isRepeat: Boolean) {
+        syncComposerWithEditor()
         lastSpaceTapMs = 0L
         val wasComposing = composer.isComposing
         val action = composer.processBackspace()
@@ -241,6 +266,7 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
     }
 
     override fun onEnter() {
+        syncComposerWithEditor()
         val action = composer.processEnter()
         val ic = currentInputConnection ?: return
         if (action.commitText.isNotEmpty()) {
@@ -260,6 +286,7 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
     }
 
     override fun onCandidateSelected(candidate: String) {
+        syncComposerWithEditor()
         applyOutputAction(composer.selectCandidate(candidate))
     }
 
@@ -462,6 +489,22 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         keyboardView?.setComposingState(action.previewLabel.ifEmpty { action.composingText }, action.candidates)
     }
 
+    /**
+     * Guards against host chat apps (Messenger, Zalo, Telegram, etc.) clearing the EditText
+     * when the user taps the app's own Send button without properly clearing composing state.
+     */
+    private fun syncComposerWithEditor() {
+        if (!composer.isComposing) return
+        val ic = currentInputConnection ?: return
+        val composing = composer.composingText
+        if (composing.isEmpty()) return
+        val before = runCatching { ic.getTextBeforeCursor(composing.length, 0)?.toString() }.getOrNull()
+        if (shouldResetComposerOnBeforeCursor(composing, before)) {
+            composer.reset()
+            keyboardView?.setComposingState("", emptyList())
+        }
+    }
+
     private fun resolveEnterLabel(info: EditorInfo?): String {
         val action = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
         return when (action) {
@@ -471,6 +514,26 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
             EditorInfo.IME_ACTION_NEXT -> "Tiếp"
             EditorInfo.IME_ACTION_DONE -> "Xong"
             else -> "⏎"
+        }
+    }
+
+    companion object {
+        fun shouldResetComposerOnSelection(
+            oldSelStart: Int,
+            newSelStart: Int,
+            newSelEnd: Int,
+            candidatesStart: Int,
+            candidatesEnd: Int
+        ): Boolean {
+            if (candidatesStart < 0 || candidatesEnd <= candidatesStart) return true
+            if (newSelStart < candidatesStart || newSelEnd > candidatesEnd) return true
+            if (oldSelStart > 0 && newSelStart == 0 && newSelEnd == 0) return true
+            return false
+        }
+
+        fun shouldResetComposerOnBeforeCursor(composingText: String, textBeforeCursor: String?): Boolean {
+            if (composingText.isEmpty() || textBeforeCursor == null) return false
+            return !textBeforeCursor.endsWith(composingText)
         }
     }
 }
