@@ -86,6 +86,10 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
     private var activeTab: StudioTab = StudioTab.PRESETS
     private lateinit var previewComposer: InputComposer
     private var lastComposingLen = 0
+    private var isCheckingUpdate = false
+    private var isDownloadingUpdate = false
+    private var promptedVersionInSession = -1L
+    private var activeUpdateDialog: AlertDialog? = null
 
     private val pickMascotImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri == null) return@registerForActivityResult
@@ -233,6 +237,7 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
         refreshImeStatus()
         renderTabs()
         renderControls()
+        startUpdateCheck(isAuto = true)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -254,9 +259,14 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
         refreshImeStatus()
         previewComposer.shortcuts = shortcutStore.load()
         pushPreviewData()
+        if (appUpdater.shouldAutoCheck()) {
+            startUpdateCheck(isAuto = true)
+        }
     }
 
     override fun onDestroy() {
+        activeUpdateDialog?.dismiss()
+        activeUpdateDialog = null
         lmRepo.saveAsync(previewComposer.languageModel)
         updateExecutor.shutdownNow()
         previewKeyboard.release()
@@ -639,12 +649,12 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
     }
 
     private fun renderToolsTab() {
-        addSectionTitle("Cập nhật ứng dụng (GitHub Releases)")
+        addSectionTitle("Cập nhật ứng dụng (1 chạm)")
         val (curCode, curName) = appUpdater.getCurrentVersion()
-        addInfoCard("Phiên bản hiện tại: v$curName (code $curCode)\nNguồn: github.com/MMSsy596/solar_board — tự tải APK, kiểm tra SHA-256 & packageName rồi mở trình cài đặt 1 chạm.")
+        addInfoCard("Phiên bản hiện tại: v$curName (code $curCode)\nKhi mở app sẽ tự kiểm tra bản mới (có thể chọn Cập nhật ngay hoặc Để sau). Tự tải APK, kiểm tra SHA-256 & packageName rồi mở trình cài đặt 1 chạm.")
         val updRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         updRow.addView(makePillButton("🔄 Kiểm tra cập nhật", 0xFFF25C78.toInt(), Color.WHITE) {
-            startUpdateCheck()
+            startUpdateCheck(isAuto = false)
         }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(8) })
         updRow.addView(makePillButton("Đổi link nguồn", 0xFFEAEEF5.toInt(), 0xFF283040.toInt()) {
             showEditUpdateUrlDialog()
@@ -792,57 +802,94 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
             .show()
     }
 
-    private fun startUpdateCheck() {
-        toast("Đang kiểm tra phiên bản mới…")
+    private fun startUpdateCheck(isAuto: Boolean) {
+        if (isCheckingUpdate || isDownloadingUpdate) {
+            if (!isAuto) toast("Đang kiểm tra hoặc tải bản cập nhật…")
+            return
+        }
+        isCheckingUpdate = true
+        if (!isAuto) toast("Đang kiểm tra phiên bản mới…")
         updateExecutor.execute {
             val result = appUpdater.checkForUpdate()
             runOnUiThread {
+                isCheckingUpdate = false
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 when (result) {
                     is UpdateCheckResult.UpToDate -> {
-                        AlertDialog.Builder(this)
-                            .setTitle("Đang ở bản mới nhất")
-                            .setMessage("SolarBoard v${result.currentVersionName} (code ${result.currentVersionCode}) là phiên bản mới nhất.")
-                            .setPositiveButton("OK", null)
-                            .show()
+                        if (!isAuto) {
+                            showUpdateDialog(
+                                AlertDialog.Builder(this)
+                                    .setTitle("Đang ở bản mới nhất")
+                                    .setMessage("SolarBoard v${result.currentVersionName} (code ${result.currentVersionCode}) là phiên bản mới nhất.")
+                                    .setPositiveButton("OK", null)
+                            )
+                        }
                     }
                     is UpdateCheckResult.Available -> {
                         val m = result.manifest
+                        if (isAuto) {
+                            if (promptedVersionInSession == m.versionCode) return@runOnUiThread
+                            if (!appUpdater.shouldAutoPrompt(m.versionCode, result.currentVersionCode)) return@runOnUiThread
+                        }
+                        promptedVersionInSession = m.versionCode
+                        val (_, curName) = appUpdater.getCurrentVersion()
                         val sizeText = if (m.sizeBytes > 0) String.format("\nDung lượng: %.2f MB", m.sizeBytes / 1048576.0) else ""
                         val notes = if (m.changelog.isNotEmpty()) "\n\nCó gì mới:\n${m.changelog}" else ""
-                        AlertDialog.Builder(this)
-                            .setTitle("Có bản cập nhật v${m.versionName}!")
-                            .setMessage("Bản hiện tại code ${result.currentVersionCode} → mới code ${m.versionCode}.$sizeText$notes")
-                            .setNegativeButton("Để sau", null)
-                            .setPositiveButton("Cập nhật ngay") { _, _ ->
-                                startDownloadAndInstall(m)
-                            }
-                            .show()
+                        showUpdateDialog(
+                            AlertDialog.Builder(this)
+                                .setTitle("Có phiên bản mới v${m.versionName}")
+                                .setMessage("Hiện tại: v$curName (code ${result.currentVersionCode}) → Mới: v${m.versionName} (code ${m.versionCode})$sizeText$notes")
+                                .setNegativeButton("Để sau") { _, _ ->
+                                    appUpdater.deferVersion(m.versionCode)
+                                }
+                                .setPositiveButton("Cập nhật ngay") { _, _ ->
+                                    startDownloadAndInstall(m)
+                                }
+                                .setOnCancelListener {
+                                    appUpdater.deferVersion(m.versionCode)
+                                }
+                        )
                     }
                     is UpdateCheckResult.Failed -> {
-                        AlertDialog.Builder(this)
-                            .setTitle("Chưa kiểm tra được cập nhật")
-                            .setMessage(result.reason)
-                            .setPositiveButton("Đóng", null)
-                            .show()
+                        if (!isAuto) {
+                            showUpdateDialog(
+                                AlertDialog.Builder(this)
+                                    .setTitle("Chưa kiểm tra được cập nhật")
+                                    .setMessage(result.reason)
+                                    .setPositiveButton("Đóng", null)
+                            )
+                        }
                     }
                 }
             }
         }
     }
 
+    private fun showUpdateDialog(builder: AlertDialog.Builder) {
+        activeUpdateDialog?.dismiss()
+        activeUpdateDialog = builder.create().also { dialog ->
+            dialog.setOnDismissListener {
+                if (activeUpdateDialog === dialog) activeUpdateDialog = null
+            }
+            dialog.show()
+        }
+    }
+
     private fun startDownloadAndInstall(manifest: UpdateManifest) {
+        if (isDownloadingUpdate) return
         if (!appUpdater.canInstallPackages()) {
-            AlertDialog.Builder(this)
-                .setTitle("Cần quyền cài đặt cập nhật")
-                .setMessage("Hãy bật công tắc 'Cho phép từ nguồn này' cho SolarBoard để mở trình cài đặt cập nhật 1 chạm.")
-                .setNegativeButton("Hủy", null)
-                .setPositiveButton("Mở cài đặt") { _, _ ->
-                    appUpdater.openInstallPermissionSettings()
-                }
-                .show()
+            showUpdateDialog(
+                AlertDialog.Builder(this)
+                    .setTitle("Cần quyền cài đặt cập nhật")
+                    .setMessage("Hãy bật công tắc 'Cho phép từ nguồn này' cho SolarBoard để mở trình cài đặt cập nhật 1 chạm.")
+                    .setNegativeButton("Để sau", null)
+                    .setPositiveButton("Mở cài đặt") { _, _ ->
+                        appUpdater.openInstallPermissionSettings()
+                    }
+            )
             return
         }
+        isDownloadingUpdate = true
 
         val progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
@@ -864,6 +911,7 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
             .setView(box)
             .setCancelable(false)
             .show()
+        activeUpdateDialog = dialog
 
         updateExecutor.execute {
             val res = appUpdater.downloadAndVerify(manifest) { got, total ->
@@ -881,7 +929,9 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
                 }
             }
             runOnUiThread {
+                isDownloadingUpdate = false
                 if (dialog.isShowing) dialog.dismiss()
+                if (activeUpdateDialog === dialog) activeUpdateDialog = null
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 when (res) {
                     is DownloadResult.Ready -> {
@@ -889,11 +939,12 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
                             .onFailure { toast("Không mở được trình cài đặt: ${it.message}") }
                     }
                     is DownloadResult.Failed -> {
-                        AlertDialog.Builder(this)
-                            .setTitle("Cập nhật thất bại")
-                            .setMessage(res.reason)
-                            .setPositiveButton("Đóng", null)
-                            .show()
+                        showUpdateDialog(
+                            AlertDialog.Builder(this)
+                                .setTitle("Cập nhật thất bại")
+                                .setMessage(res.reason)
+                                .setPositiveButton("Đóng", null)
+                        )
                     }
                 }
             }

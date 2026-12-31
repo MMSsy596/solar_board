@@ -1,6 +1,7 @@
 package com.pawboard.keyboard
 
 import com.pawboard.keyboard.update.UpdateManifestCodec
+import com.pawboard.keyboard.update.UpdatePromptPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -51,5 +52,33 @@ class AppUpdaterTest {
         assertTrue(UpdateManifestCodec.isSha256Match("", "anything"))
         assertTrue(UpdateManifestCodec.isSha256Match("ABCD1234", "abcd1234"))
         assertFalse(UpdateManifestCodec.isSha256Match("abcd1234", "ffff0000"))
+    }
+
+    @Test
+    fun cacheBustsOnlyRawGithubUrls() {
+        val gh = "https://raw.githubusercontent.com/MMSsy596/solar_board/main/release/solarboard-update.json"
+        assertEquals("$gh?t=12345", UpdateManifestCodec.cacheBustManifestUrl(gh, 12345L))
+        val ghWithQuery = "$gh?raw=1"
+        assertEquals("$ghWithQuery&t=99", UpdateManifestCodec.cacheBustManifestUrl(ghWithQuery, 99L))
+        val drive = "https://drive.usercontent.google.com/download?id=abc&export=download&confirm=t"
+        assertEquals(drive, UpdateManifestCodec.cacheBustManifestUrl(drive, 12345L))
+    }
+
+    @Test
+    fun enforcesAutoCheckAndDeferCooldownPolicy() {
+        val now = 1_000_000_000L
+        assertTrue(UpdatePromptPolicy.shouldAutoCheck(0L, now))
+        assertFalse(UpdatePromptPolicy.shouldAutoCheck(now - 60_000L, now))
+        assertTrue(UpdatePromptPolicy.shouldAutoCheck(now - UpdatePromptPolicy.AUTO_CHECK_COOLDOWN_MS, now))
+
+        // Newer version prompts immediately unless skipped recently
+        assertFalse(UpdatePromptPolicy.shouldAutoPrompt(12L, 12L, -1L, 0L, now))
+        assertTrue(UpdatePromptPolicy.shouldAutoPrompt(13L, 12L, -1L, 0L, now))
+        // Skipped version 13 stays deferred during cooldown
+        assertFalse(UpdatePromptPolicy.shouldAutoPrompt(13L, 12L, 13L, now - 60_000L, now))
+        // After cooldown expires, version 13 prompts again
+        assertTrue(UpdatePromptPolicy.shouldAutoPrompt(13L, 12L, 13L, now - UpdatePromptPolicy.SKIP_VERSION_COOLDOWN_MS, now))
+        // Even if version 13 was just deferred, a newer version 14 prompts immediately!
+        assertTrue(UpdatePromptPolicy.shouldAutoPrompt(14L, 12L, 13L, now - 10_000L, now))
     }
 }

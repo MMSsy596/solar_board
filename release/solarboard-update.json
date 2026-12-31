@@ -1,8 +1,8 @@
 {
-  "versionCode": 12,
-  "versionName": "0.5.2",
+  "versionCode": 13,
+  "versionName": "0.5.3",
   "apkUrl": "https://drive.usercontent.google.com/download?id=1QMrEem5C72ElL4BZdgsxQkgrsN2SVHCn&export=download&confirm=t",
-  "sha256": "aa890dbff841d089a2d7f1e341428f71702a7a80aeb7664e1f847d7a850a07bc",
-  "sizeBytes": 6683086,
-  "changelog": "Chỉnh lại tỉ lệ NanBao & Kính Đen theo dáng chibi người thật thon gọn (mặt có cằm chibi nhẹ, cổ nhỏ, vai/tay/chân mảnh, tóc mai mềm & mắt anime có đường mi, kính gọn vừa khít mặt); giữ nguyên toàn bộ vươn tay gõ phím, 6 kiểu dáng, khay ~390 emoji lớn & hiệu năng 50/50 test pass."
+  "sha256": "bf988cfb16c844fb34a11d19b115641a64bff325157c55e4130b2f0a1a2800f6",
+  "sizeBytes": 6688762,
+  "changelog": "Tự động kiểm tra & thông báo phiên bản mới khi mở app (chọn Cập nhật ngay 1 chạm hoặc Để sau, tự dự phòng Drive nếu GitHub tạm chậm, không trễ cache CDN); thiết kế lại hoàn toàn NanBao & Kính Đen từ đầu theo phong cách chibi tối giản dễ thương (chỉ giữ đặc điểm đặc trưng: tóc nâu dài + mái bay + dây chuyền V bạc + túi chéo beige + vòng tay bạc cho NanBao; tóc đen bồng mềm + kính đen bạc xuyên thấu thấy rõ mắt + áo đen cổ V trắng cho Kính Đen), vươn tay gõ phím liền mạch; 52/52 test pass."
 }

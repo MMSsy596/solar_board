@@ -38,11 +38,44 @@ sealed class DownloadResult {
 }
 
 /**
+ * Pure Kotlin policy deciding when to auto-check and when to show the update prompt.
+ */
+object UpdatePromptPolicy {
+    const val AUTO_CHECK_COOLDOWN_MS: Long = 10L * 60L * 1000L
+    const val SKIP_VERSION_COOLDOWN_MS: Long = 6L * 60L * 60L * 1000L
+
+    fun shouldAutoCheck(lastCheckedAtMs: Long, nowMs: Long): Boolean {
+        if (lastCheckedAtMs <= 0L) return true
+        return (nowMs - lastCheckedAtMs) >= AUTO_CHECK_COOLDOWN_MS
+    }
+
+    fun shouldAutoPrompt(
+        availableVersionCode: Long,
+        currentVersionCode: Long,
+        skippedVersionCode: Long,
+        skippedAtMs: Long,
+        nowMs: Long
+    ): Boolean {
+        if (availableVersionCode <= currentVersionCode) return false
+        if (skippedVersionCode == availableVersionCode && skippedAtMs > 0L) {
+            if ((nowMs - skippedAtMs) < SKIP_VERSION_COOLDOWN_MS) return false
+        }
+        return true
+    }
+}
+
+/**
  * Pure Kotlin URL normalizer + manifest parser (unit-testable without Android runtime).
  */
 object UpdateManifestCodec {
     private val DRIVE_FILE_PATH_REGEX = Regex("""drive\.google\.com/file/d/([a-zA-Z0-9_-]{10,})""")
     private val DRIVE_ID_PARAM_REGEX = Regex("""[?&]id=([a-zA-Z0-9_-]{10,})""")
+
+    fun cacheBustManifestUrl(url: String, nowMs: Long): String {
+        if (!url.contains("raw.githubusercontent.com", ignoreCase = true)) return url
+        val sep = if (url.contains('?')) '&' else '?'
+        return "${url}${sep}t=$nowMs"
+    }
 
     fun extractDriveFileId(raw: String): String? {
         val trimmed = raw.trim()
@@ -164,13 +197,51 @@ class AppUpdater(private val context: Context) {
         updatesDir().listFiles()?.forEach { it.delete() }
     }
 
+    fun shouldAutoCheck(nowMs: Long = System.currentTimeMillis()): Boolean {
+        return UpdatePromptPolicy.shouldAutoCheck(prefs.getLong(KEY_LAST_CHECKED_AT_MS, 0L), nowMs)
+    }
+
+    fun markChecked(nowMs: Long = System.currentTimeMillis()) {
+        prefs.edit().putLong(KEY_LAST_CHECKED_AT_MS, nowMs).apply()
+    }
+
+    fun deferVersion(versionCode: Long, nowMs: Long = System.currentTimeMillis()) {
+        prefs.edit()
+            .putLong(KEY_SKIPPED_VERSION_CODE, versionCode)
+            .putLong(KEY_SKIPPED_AT_MS, nowMs)
+            .apply()
+    }
+
+    fun shouldAutoPrompt(availableVersionCode: Long, currentVersionCode: Long, nowMs: Long = System.currentTimeMillis()): Boolean {
+        return UpdatePromptPolicy.shouldAutoPrompt(
+            availableVersionCode = availableVersionCode,
+            currentVersionCode = currentVersionCode,
+            skippedVersionCode = prefs.getLong(KEY_SKIPPED_VERSION_CODE, -1L),
+            skippedAtMs = prefs.getLong(KEY_SKIPPED_AT_MS, 0L),
+            nowMs = nowMs
+        )
+    }
+
     fun checkForUpdate(overrideUrl: String? = null): UpdateCheckResult {
         val targetUrl = UpdateManifestCodec.normalizeHttpsDownloadUrl(overrideUrl ?: getManifestUrl())
             ?: return UpdateCheckResult.Failed("Link cập nhật không hợp lệ (chỉ hỗ trợ HTTPS / Google Drive).")
         val (currentCode, currentName) = getCurrentVersion()
+        val nowMs = System.currentTimeMillis()
+        markChecked(nowMs)
 
+        val primary = fetchManifest(UpdateManifestCodec.cacheBustManifestUrl(targetUrl, nowMs), currentCode, currentName)
+        if (primary !is UpdateCheckResult.Failed || overrideUrl != null || targetUrl != DEFAULT_MANIFEST_URL) {
+            return primary
+        }
+        // Fallback to permanent Drive mirror manifest if GitHub raw is temporarily unreachable
+        val fallbackUrl = "https://drive.usercontent.google.com/download?id=$LEGACY_DRIVE_MANIFEST_ID&export=download&confirm=t"
+        val fallback = fetchManifest(fallbackUrl, currentCode, currentName)
+        return if (fallback !is UpdateCheckResult.Failed) fallback else primary
+    }
+
+    private fun fetchManifest(url: String, currentCode: Long, currentName: String): UpdateCheckResult {
         return try {
-            val conn = openWithRedirects(targetUrl)
+            val conn = openWithRedirects(url)
             val code = conn.responseCode
             if (code !in 200..299) {
                 conn.disconnect()
@@ -284,6 +355,8 @@ class AppUpdater(private val context: Context) {
                 connectTimeout = 15_000
                 readTimeout = 25_000
                 requestMethod = "GET"
+                useCaches = false
+                setRequestProperty("Cache-Control", "no-cache")
                 setRequestProperty("User-Agent", "SolarBoard-Updater/1.0")
             }
             val code = conn.responseCode
@@ -311,6 +384,9 @@ class AppUpdater(private val context: Context) {
     companion object {
         private const val PREFS_NAME = "pawboard_updater"
         private const val KEY_MANIFEST_URL = "manifest_url"
+        private const val KEY_LAST_CHECKED_AT_MS = "last_checked_at_ms"
+        private const val KEY_SKIPPED_VERSION_CODE = "skipped_version_code"
+        private const val KEY_SKIPPED_AT_MS = "skipped_at_ms"
         private const val LEGACY_DRIVE_MANIFEST_ID = "1QKnxem72_49NNlFHXC9vK3OxO8Lu4Hei"
         const val DEFAULT_MANIFEST_URL = "https://raw.githubusercontent.com/MMSsy596/solar_board/main/release/solarboard-update.json"
     }

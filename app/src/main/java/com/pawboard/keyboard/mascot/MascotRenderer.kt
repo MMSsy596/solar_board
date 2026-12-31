@@ -99,301 +99,370 @@ class MascotRenderer {
         val earTilt = sin(state.earWiggle * PI.toFloat()) * 4f
         val tailSwing = sin(state.breathPhase * 1.15f) * 5.5f * s
 
-        val armBodyColor = when {
-            isChibi -> CHIBI_SKIN
-            isSolar -> SOLAR_GOLD
-            else -> config.bodyColor
-        }
-        val armPadColor = when {
-            isChibi -> CHIBI_BLUSH
-            isSolar -> SOLAR_ORANGE
-            else -> config.innerEarColor
-        }
-        val torsoColor = when {
-            isChibi -> CHIBI_SHIRT
-            isSolar -> SOLAR_GOLD
-            else -> config.bodyColor
-        }
-        val legColor = when (config.species) {
-            MascotSpecies.NANBAO -> NANBAO_PANTS
-            MascotSpecies.KINH_DEN -> KINH_SHIRT
-            MascotSpecies.SOLAR -> SOLAR_ORANGE
-            else -> config.bodyColor
-        }
-        val sleeveColor = if (isChibi) CHIBI_SHIRT else 0
-        val bracelet = config.species == MascotSpecies.NANBAO
+        val armBodyColor = if (isSolar) SOLAR_GOLD else config.bodyColor
+        val armPadColor = if (isSolar) SOLAR_ORANGE else config.innerEarColor
+        val torsoColor = if (isSolar) SOLAR_GOLD else config.bodyColor
+        val chibiOutline = if (config.species == MascotSpecies.NANBAO) NB_OUTLINE else KD_OUTLINE
+        val chibiSkin = if (config.species == MascotSpecies.NANBAO) NB_SKIN else KD_SKIN
+        val chibiShirt = if (config.species == MascotSpecies.NANBAO) NB_SHIRT else KD_SHIRT
+        val chibiPants = if (config.species == MascotSpecies.NANBAO) NB_PANTS else KD_PANTS
+        val isNanBao = config.species == MascotSpecies.NANBAO
 
         var angerX = cx + 22f * s
         var angerY = cy - 23.5f * s
 
-        when (pose) {
-            MascotPose.STANDING -> {
-                angerY = cy - 28f * s
-                if (config.species == MascotSpecies.NANBAO) {
-                    drawNanBaoBackHair(canvas, cx, cy - 8f * s, s, wide = false)
-                }
-                if (!isChibi && !isSolar) {
-                    drawCuteTail(canvas, cx + 12f * s, cy + 12f * s, cx + 27f * s, cy + 3f * s + tailSwing, cx + 24f * s, cy - 11f * s, config.bodyColor, isLightBody, contourColor, s)
-                }
-                // Two cute legs standing on toolbar edge (slender proportions for human chibis!)
-                paint.style = Paint.Style.FILL
-                paint.color = legColor
-                val legOffset = if (isChibi) 4.8f * s else 7.2f * s
-                val legHalfW = if (isChibi) 3.4f * s else 5.2f * s
-                val legTop = if (isChibi) cy + 11f * s else cy + 12f * s
-                for (dir in LR_DIRS) {
-                    rect.set(cx + dir * legOffset - legHalfW, legTop, cx + dir * legOffset + legHalfW, cy + 28.5f * s)
-                    canvas.drawRoundRect(rect, if (isChibi) 3.2f * s else 4.5f * s, if (isChibi) 3.2f * s else 4.5f * s, paint)
-                    if (config.species == MascotSpecies.NANBAO) {
-                        strokePaint.color = 0x55484C54
-                        strokePaint.strokeWidth = 0.7f * s
-                        canvas.drawLine(cx + dir * legOffset, legTop + 1f * s, cx + dir * legOffset, cy + 26.5f * s, strokePaint)
-                        canvas.drawLine(rect.left + 0.8f * s, cy + 19f * s, rect.right - 0.8f * s, cy + 19f * s, strokePaint)
-                    } else if (isLightBody) {
-                        strokePaint.color = contourColor
-                        strokePaint.strokeWidth = 1.0f * s
-                        canvas.drawRoundRect(rect, 5f * s, 5f * s, strokePaint)
+        if (isChibi) {
+            when (pose) {
+                MascotPose.STANDING -> {
+                    angerY = cy - 30f * s
+                    if (isNanBao) drawNanBaoBackHair(canvas, cx, cy - 8f * s, s, 18.0f)
+                    // Cute rounded legs + glossy tiny shoes
+                    for (dir in LR_DIRS) {
+                        val lx = cx + dir * 4.4f * s
+                        rect.set(lx - 3.3f * s, cy + 12.2f * s, lx + 3.3f * s, cy + 26.2f * s)
+                        paint.style = Paint.Style.FILL
+                        paint.color = chibiPants
+                        canvas.drawRoundRect(rect, 3.0f * s, 3.0f * s, paint)
+                        strokePaint.color = chibiOutline
+                        strokePaint.strokeWidth = 1.2f * s
+                        canvas.drawRoundRect(rect, 3.0f * s, 3.0f * s, strokePaint)
+
+                        rect.set(lx - 4.1f * s, cy + 23.6f * s, lx + 4.1f * s, cy + 28.8f * s)
+                        paint.color = NB_SHOE
+                        canvas.drawOval(rect, paint)
+                        strokePaint.strokeWidth = 1.1f * s
+                        canvas.drawOval(rect, strokePaint)
+                        paint.color = 0x88FFFFFF.toInt()
+                        canvas.drawCircle(lx - 1.1f * s, cy + 25.1f * s, 0.75f * s, paint)
                     }
-                    paint.color = if (isChibi) 0xFF1A1B20.toInt() else legColor
-                    val shoeW = if (isChibi) 4.2f * s else 6.0f * s
-                    rect.set(cx + dir * legOffset - shoeW, cy + 24.5f * s, cx + dir * legOffset + shoeW, cy + 30.0f * s)
+                    drawChibiElasticArm(
+                        canvas, cx - 9.2f * s, cy + 3.2f * s,
+                        if (leftExtended) state.leftArm.currentX else cx - 14.2f * s,
+                        if (leftExtended) state.leftArm.currentY else cy + 14.6f * s,
+                        4.6f * s, chibiSkin, chibiOutline, chibiShirt, leftExtended, true, isNanBao, s
+                    )
+                    drawChibiElasticArm(
+                        canvas, cx + 9.2f * s, cy + 3.2f * s,
+                        if (rightExtended) state.rightArm.currentX else cx + 14.2f * s,
+                        if (rightExtended) state.rightArm.currentY else cy + 14.6f * s,
+                        4.6f * s, chibiSkin, chibiOutline, chibiShirt, rightExtended, false, isNanBao, s
+                    )
+                    val tTop = cy - 1.0f * s
+                    val tBot = cy + 15.2f * s
+                    drawCozyChibiTorso(canvas, cx, tTop, tBot, 9.2f * s, 10.6f * s, chibiShirt, chibiOutline, s)
+                    drawChibiOutfitDetails(canvas, cx, tTop, tBot, 10.0f * s, s, config.species)
+                    drawHeadSlot(canvas, cx, cy - 13.6f * s, earTilt, s, config, state, false, contourColor, customBitmap)
+                }
+
+                MascotPose.LYING -> {
+                    val baseY = cy + 6f * s
+                    angerX = cx + 14f * s
+                    angerY = baseY - 24f * s
+                    if (isNanBao) drawNanBaoBackHair(canvas, cx - 8f * s, baseY - 5f * s, s * 0.90f, 15.0f)
+                    rect.set(cx - 17f * s, baseY + 1.5f * s, cx + 22f * s, baseY + 12.8f * s)
+                    paint.style = Paint.Style.FILL
+                    paint.color = chibiPants
+                    canvas.drawRoundRect(rect, 6.2f * s, 6.2f * s, paint)
+                    strokePaint.color = chibiOutline
+                    strokePaint.strokeWidth = 1.25f * s
+                    canvas.drawRoundRect(rect, 6.2f * s, 6.2f * s, strokePaint)
+
+                    rect.set(cx - 17.5f * s, baseY + 0.5f * s, cx + 5f * s, baseY + 13.2f * s)
+                    paint.color = chibiShirt
+                    canvas.drawRoundRect(rect, 6.5f * s, 6.5f * s, paint)
+                    canvas.drawRoundRect(rect, 6.5f * s, 6.5f * s, strokePaint)
+                    drawChibiOutfitDetails(canvas, cx - 6.5f * s, baseY + 0.5f * s, baseY + 13.2f * s, 9.2f * s, s, config.species)
+
+                    drawChibiElasticArm(
+                        canvas, cx - 12.5f * s, baseY + 8.0f * s,
+                        if (leftExtended) state.leftArm.currentX else cx - 18.0f * s,
+                        if (leftExtended) state.leftArm.currentY else baseY + 14.5f * s,
+                        4.7f * s, chibiSkin, chibiOutline, chibiShirt, leftExtended, true, isNanBao, s
+                    )
+                    drawChibiElasticArm(
+                        canvas, cx - 1.0f * s, baseY + 8.0f * s,
+                        if (rightExtended) state.rightArm.currentX else cx + 3.5f * s,
+                        if (rightExtended) state.rightArm.currentY else baseY + 14.5f * s,
+                        4.7f * s, chibiSkin, chibiOutline, chibiShirt, rightExtended, false, isNanBao, s
+                    )
+                    drawHeadSlot(canvas, cx - 8f * s, baseY - 8.8f * s, earTilt, s * 0.96f, config, state, false, contourColor, customBitmap)
+                }
+
+                MascotPose.CURLED -> {
+                    val baseY = cy + 6.5f * s
+                    angerX = cx + 17f * s
+                    angerY = baseY - 21f * s
+                    if (isNanBao) drawNanBaoBackHair(canvas, cx - 2.5f * s, baseY - 3.5f * s, s * 0.90f, 15.0f)
+                    rect.set(cx - 16f * s, baseY - 2.5f * s, cx + 17f * s, baseY + 14.2f * s)
+                    paint.style = Paint.Style.FILL
+                    paint.color = chibiPants
                     canvas.drawOval(rect, paint)
-                    paint.color = legColor
+                    strokePaint.color = chibiOutline
+                    strokePaint.strokeWidth = 1.25f * s
+                    canvas.drawOval(rect, strokePaint)
+
+                    rect.set(cx - 13f * s, baseY - 2.8f * s, cx + 12f * s, baseY + 11.2f * s)
+                    paint.color = chibiShirt
+                    canvas.drawOval(rect, paint)
+                    drawChibiOutfitDetails(canvas, cx - 0.5f * s, baseY - 2.5f * s, baseY + 10.5f * s, 9.0f * s, s, config.species)
+
+                    if (leftExtended) {
+                        drawChibiElasticArm(canvas, cx - 8.5f * s, baseY + 5.5f * s, state.leftArm.currentX, state.leftArm.currentY, 4.7f * s, chibiSkin, chibiOutline, chibiShirt, true, true, isNanBao, s)
+                    }
+                    if (rightExtended) {
+                        drawChibiElasticArm(canvas, cx + 8.5f * s, baseY + 5.5f * s, state.rightArm.currentX, state.rightArm.currentY, 4.7f * s, chibiSkin, chibiOutline, chibiShirt, true, false, isNanBao, s)
+                    }
+                    drawHeadSlot(canvas, cx - 2.5f * s, baseY - 7.8f * s, earTilt * 0.6f, s * 0.95f, config, state, false, contourColor, customBitmap)
                 }
-                val shX = if (isChibi) 8.6f * s else 12.5f * s
-                val armW = when {
-                    isChibi -> 4.6f * s
-                    isSolar -> 7.4f * s
-                    else -> 8.8f * s
+
+                MascotPose.PEEKING -> {
+                    val peekY = cy + 3f * s
+                    angerY = peekY - 21f * s
+                    if (isNanBao) drawNanBaoBackHair(canvas, cx, peekY - 3f * s, s * 0.94f, 16.5f)
+                    drawHeadSlot(canvas, cx, peekY - 3.5f * s, earTilt, s, config, state, false, contourColor, customBitmap)
+                    drawChibiElasticArm(
+                        canvas, cx - 10.2f * s, peekY + 9.5f * s,
+                        if (leftExtended) state.leftArm.currentX else cx - 10.2f * s,
+                        if (leftExtended) state.leftArm.currentY else peekY + 12.2f * s,
+                        5.0f * s, chibiSkin, chibiOutline, 0, leftExtended, true, isNanBao, s
+                    )
+                    drawChibiElasticArm(
+                        canvas, cx + 10.2f * s, peekY + 9.5f * s,
+                        if (rightExtended) state.rightArm.currentX else cx + 10.2f * s,
+                        if (rightExtended) state.rightArm.currentY else peekY + 12.2f * s,
+                        5.0f * s, chibiSkin, chibiOutline, 0, rightExtended, false, isNanBao, s
+                    )
                 }
-                drawCurvedPawArm(canvas, cx - shX, cy + 1.5f * s, if (leftExtended) state.leftArm.currentX else cx - (if (isChibi) 13.5f else 19f) * s, if (leftExtended) state.leftArm.currentY else cy + 15.5f * s, armW, armBodyColor, armPadColor, isLightBody || isChibi || isSolar, leftExtended, true, s, isChibi || isSolar, sleeveColor, bracelet)
-                drawCurvedPawArm(canvas, cx + shX, cy + 1.5f * s, if (rightExtended) state.rightArm.currentX else cx + (if (isChibi) 13.5f else 19f) * s, if (rightExtended) state.rightArm.currentY else cy + 15.5f * s, armW, armBodyColor, armPadColor, isLightBody || isChibi || isSolar, rightExtended, false, s, isChibi || isSolar, sleeveColor, bracelet)
-                paint.style = Paint.Style.FILL
-                paint.color = torsoColor
-                val tHalfW = if (isChibi) 9.8f * s else 15.5f * s
-                val tTop = if (isChibi) cy - 3.0f * s else cy - 5f * s
-                val tBot = if (isChibi) cy + 16.5f * s else cy + 19.5f * s
-                rect.set(cx - tHalfW, tTop, cx + tHalfW, tBot)
-                canvas.drawRoundRect(rect, if (isChibi) 6.5f * s else 12.5f * s, if (isChibi) 6.5f * s else 12.5f * s, paint)
-                if (isLightBody) {
-                    strokePaint.color = contourColor
-                    strokePaint.strokeWidth = 1.1f * s
-                    canvas.drawRoundRect(rect, 13.5f * s, 13.5f * s, strokePaint)
+
+                MascotPose.STRETCH -> {
+                    val baseY = cy + 5f * s
+                    angerX = cx + 11f * s
+                    angerY = baseY - 21f * s
+                    if (isNanBao) drawNanBaoBackHair(canvas, cx - 9f * s, baseY - 3f * s, s * 0.90f, 15.0f)
+                    paint.style = Paint.Style.FILL
+                    paint.color = chibiShirt
+                    path.reset()
+                    path.moveTo(cx - 15.5f * s, baseY + 11f * s)
+                    path.cubicTo(cx - 9f * s, baseY + 2f * s, cx + 6f * s, baseY - 6f * s, cx + 17.5f * s, baseY - 2f * s)
+                    path.cubicTo(cx + 22f * s, baseY + 1f * s, cx + 20f * s, baseY + 12f * s, cx + 13.5f * s, baseY + 13f * s)
+                    path.lineTo(cx - 15.5f * s, baseY + 13f * s)
+                    path.close()
+                    canvas.drawPath(path, paint)
+                    strokePaint.color = chibiOutline
+                    strokePaint.strokeWidth = 1.25f * s
+                    canvas.drawPath(path, strokePaint)
+
+                    rect.set(cx + 12.5f * s, baseY + 6f * s, cx + 19.2f * s, baseY + 19.5f * s)
+                    paint.color = chibiPants
+                    canvas.drawRoundRect(rect, 3.3f * s, 3.3f * s, paint)
+                    canvas.drawRoundRect(rect, 3.3f * s, 3.3f * s, strokePaint)
+
+                    drawChibiElasticArm(
+                        canvas, cx - 10.5f * s, baseY + 8.5f * s,
+                        if (leftExtended) state.leftArm.currentX else cx - 23f * s,
+                        if (leftExtended) state.leftArm.currentY else baseY + 15.5f * s,
+                        4.7f * s, chibiSkin, chibiOutline, chibiShirt, leftExtended, true, isNanBao, s
+                    )
+                    drawChibiElasticArm(
+                        canvas, cx - 3.5f * s, baseY + 10.0f * s,
+                        if (rightExtended) state.rightArm.currentX else cx - 9.5f * s,
+                        if (rightExtended) state.rightArm.currentY else baseY + 16.5f * s,
+                        4.7f * s, chibiSkin, chibiOutline, chibiShirt, rightExtended, false, isNanBao, s
+                    )
+                    drawHeadSlot(canvas, cx - 9.5f * s, baseY - 6.5f * s, earTilt, s * 0.95f, config, state, false, contourColor, customBitmap)
                 }
-                if (isChibi) {
-                    drawChibiNeck(canvas, cx, tTop, s)
-                    drawChibiOutfitDetails(canvas, cx, (tTop + tBot) * 0.5f, tHalfW, (tBot - tTop) * 0.5f, s, config.species)
-                } else {
+
+                MascotPose.SITTING -> {
+                    angerY = cy - 26f * s
+                    if (isNanBao) drawNanBaoBackHair(canvas, cx, cy - 6f * s, s, 19.5f)
+                    val tTop = cy + 0.5f * s
+                    val tBot = cy + 17.0f * s
+                    drawCozyChibiTorso(canvas, cx, tTop, tBot, 9.6f * s, 11.4f * s, chibiShirt, chibiOutline, s)
+                    drawChibiOutfitDetails(canvas, cx, tTop, tBot, 10.6f * s, s, config.species)
+                    drawChibiElasticArm(
+                        canvas, cx - 9.2f * s, cy + 4.8f * s,
+                        if (leftExtended) state.leftArm.currentX else cx - 7.8f * s,
+                        if (leftExtended) state.leftArm.currentY else cy + 18.8f * s,
+                        4.9f * s, chibiSkin, chibiOutline, chibiShirt, leftExtended, true, isNanBao, s
+                    )
+                    drawChibiElasticArm(
+                        canvas, cx + 9.2f * s, cy + 4.8f * s,
+                        if (rightExtended) state.rightArm.currentX else cx + 7.8f * s,
+                        if (rightExtended) state.rightArm.currentY else cy + 18.8f * s,
+                        4.9f * s, chibiSkin, chibiOutline, chibiShirt, rightExtended, false, isNanBao, s
+                    )
+                    drawHeadSlot(canvas, cx, cy - 11.2f * s, earTilt, s, config, state, false, contourColor, customBitmap)
+                }
+            }
+        } else {
+            when (pose) {
+                MascotPose.STANDING -> {
+                    angerY = cy - 28f * s
+                    if (!isSolar) {
+                        drawCuteTail(canvas, cx + 12f * s, cy + 12f * s, cx + 27f * s, cy + 3f * s + tailSwing, cx + 24f * s, cy - 11f * s, config.bodyColor, isLightBody, contourColor, s)
+                    }
+                    paint.style = Paint.Style.FILL
+                    paint.color = if (isSolar) SOLAR_ORANGE else config.bodyColor
+                    for (dir in LR_DIRS) {
+                        rect.set(cx + dir * 7.2f * s - 5.2f * s, cy + 12f * s, cx + dir * 7.2f * s + 5.2f * s, cy + 28.5f * s)
+                        canvas.drawRoundRect(rect, 4.5f * s, 4.5f * s, paint)
+                        if (isLightBody) {
+                            strokePaint.color = contourColor
+                            strokePaint.strokeWidth = 1.0f * s
+                            canvas.drawRoundRect(rect, 5f * s, 5f * s, strokePaint)
+                        }
+                        rect.set(cx + dir * 7.2f * s - 6.0f * s, cy + 24.5f * s, cx + dir * 7.2f * s + 6.0f * s, cy + 30.0f * s)
+                        canvas.drawOval(rect, paint)
+                    }
+                    val armW = if (isSolar) 7.4f * s else 8.8f * s
+                    drawCurvedPawArm(canvas, cx - 12.5f * s, cy + 1.5f * s, if (leftExtended) state.leftArm.currentX else cx - 19f * s, if (leftExtended) state.leftArm.currentY else cy + 15.5f * s, armW, armBodyColor, armPadColor, isLightBody || isSolar, leftExtended, true, s, isSolar)
+                    drawCurvedPawArm(canvas, cx + 12.5f * s, cy + 1.5f * s, if (rightExtended) state.rightArm.currentX else cx + 19f * s, if (rightExtended) state.rightArm.currentY else cy + 15.5f * s, armW, armBodyColor, armPadColor, isLightBody || isSolar, rightExtended, false, s, isSolar)
+                    paint.style = Paint.Style.FILL
+                    paint.color = torsoColor
+                    rect.set(cx - 15.5f * s, cy - 5f * s, cx + 15.5f * s, cy + 19.5f * s)
+                    canvas.drawRoundRect(rect, 12.5f * s, 12.5f * s, paint)
+                    if (isLightBody) {
+                        strokePaint.color = contourColor
+                        strokePaint.strokeWidth = 1.1f * s
+                        canvas.drawRoundRect(rect, 13.5f * s, 13.5f * s, strokePaint)
+                    }
                     paint.color = config.innerEarColor
                     paint.alpha = 88
                     rect.set(cx - 8.5f * s, cy + 2.5f * s, cx + 8.5f * s, cy + 16.5f * s)
                     canvas.drawOval(rect, paint)
                     paint.alpha = 255
+                    drawHeadSlot(canvas, cx, cy - 11f * s, earTilt, s, config, state, isLightBody, contourColor, customBitmap)
                 }
-                drawHeadSlot(canvas, cx, if (isChibi) cy - 13.5f * s else cy - 11f * s, earTilt, s, config, state, isLightBody, contourColor, customBitmap)
-            }
 
-            MascotPose.LYING -> {
-                val baseY = cy + 6f * s
-                angerX = cx + 14f * s
-                angerY = baseY - 23f * s
-                if (config.species == MascotSpecies.NANBAO) {
-                    drawNanBaoBackHair(canvas, cx - 8f * s, baseY - 4f * s, s * 0.94f, wide = true)
-                }
-                if (!isChibi && !isSolar) {
-                    drawCuteTail(canvas, cx + 22f * s, baseY + 6f * s, cx + 36f * s, baseY + 2f * s + tailSwing * 0.7f, cx + 33f * s, baseY - 7f * s, config.bodyColor, isLightBody, contourColor, s)
-                }
-                paint.style = Paint.Style.FILL
-                paint.color = if (isChibi) legColor else torsoColor
-                val bodyTop = if (isChibi) baseY + 1.5f * s else baseY - 3f * s
-                val bodyRight = if (isChibi) cx + 23f * s else cx + 27f * s
-                rect.set(cx - 19f * s, bodyTop, bodyRight, baseY + 13.5f * s)
-                canvas.drawRoundRect(rect, if (isChibi) 6.5f * s else 11f * s, if (isChibi) 6.5f * s else 11f * s, paint)
-                if (isChibi) {
+                MascotPose.LYING -> {
+                    val baseY = cy + 6f * s
+                    angerX = cx + 14f * s
+                    angerY = baseY - 23f * s
+                    if (!isSolar) {
+                        drawCuteTail(canvas, cx + 22f * s, baseY + 6f * s, cx + 36f * s, baseY + 2f * s + tailSwing * 0.7f, cx + 33f * s, baseY - 7f * s, config.bodyColor, isLightBody, contourColor, s)
+                    }
+                    paint.style = Paint.Style.FILL
                     paint.color = torsoColor
-                    rect.set(cx - 19f * s, bodyTop, cx + 4f * s, baseY + 13.5f * s)
-                    canvas.drawRoundRect(rect, 6.5f * s, 6.5f * s, paint)
-                    drawChibiOutfitDetails(canvas, cx - 7.5f * s, (bodyTop + baseY + 13.5f * s) * 0.5f, 9.5f * s, 5.5f * s, s, config.species)
-                } else if (isLightBody) {
-                    strokePaint.color = contourColor
-                    strokePaint.strokeWidth = 1.1f * s
-                    canvas.drawRoundRect(rect, 11f * s, 11f * s, strokePaint)
+                    rect.set(cx - 19f * s, baseY - 3f * s, cx + 27f * s, baseY + 13.5f * s)
+                    canvas.drawRoundRect(rect, 11f * s, 11f * s, paint)
+                    if (isLightBody) {
+                        strokePaint.color = contourColor
+                        strokePaint.strokeWidth = 1.1f * s
+                        canvas.drawRoundRect(rect, 11f * s, 11f * s, strokePaint)
+                    }
+                    val armW = if (isSolar) 7.4f * s else 9.2f * s
+                    drawCurvedPawArm(canvas, cx - 12f * s, baseY + 8.5f * s, if (leftExtended) state.leftArm.currentX else cx - 18.5f * s, if (leftExtended) state.leftArm.currentY else baseY + 15f * s, armW, armBodyColor, armPadColor, isLightBody || isSolar, leftExtended, true, s, isSolar)
+                    drawCurvedPawArm(canvas, cx + 0f * s, baseY + 8.5f * s, if (rightExtended) state.rightArm.currentX else cx + 4.5f * s, if (rightExtended) state.rightArm.currentY else baseY + 15f * s, armW, armBodyColor, armPadColor, isLightBody || isSolar, rightExtended, false, s, isSolar)
+                    drawHeadSlot(canvas, cx - 8f * s, baseY - 6f * s, earTilt, s, config, state, isLightBody, contourColor, customBitmap)
                 }
-                val armW = when {
-                    isChibi -> 4.6f * s
-                    isSolar -> 7.4f * s
-                    else -> 9.2f * s
-                }
-                drawCurvedPawArm(canvas, cx - 12f * s, baseY + 8.5f * s, if (leftExtended) state.leftArm.currentX else cx - 18.5f * s, if (leftExtended) state.leftArm.currentY else baseY + 15f * s, armW, armBodyColor, armPadColor, isLightBody || isChibi || isSolar, leftExtended, true, s, isChibi || isSolar, sleeveColor, bracelet)
-                drawCurvedPawArm(canvas, cx + 0f * s, baseY + 8.5f * s, if (rightExtended) state.rightArm.currentX else cx + 4.5f * s, if (rightExtended) state.rightArm.currentY else baseY + 15f * s, armW, armBodyColor, armPadColor, isLightBody || isChibi || isSolar, rightExtended, false, s, isChibi || isSolar, sleeveColor, bracelet)
-                drawHeadSlot(canvas, cx - 8f * s, if (isChibi) baseY - 8.5f * s else baseY - 6f * s, earTilt, s, config, state, isLightBody, contourColor, customBitmap)
-            }
 
-            MascotPose.CURLED -> {
-                val baseY = cy + 6.5f * s
-                angerX = cx + 18f * s
-                angerY = baseY - 20f * s
-                if (config.species == MascotSpecies.NANBAO) {
-                    drawNanBaoBackHair(canvas, cx - 3f * s, baseY - 2f * s, s * 0.94f, wide = true)
-                }
-                paint.style = Paint.Style.FILL
-                paint.color = if (isChibi) legColor else torsoColor
-                val ovalL = if (isChibi) cx - 16f * s else cx - 23f * s
-                val ovalR = if (isChibi) cx + 18f * s else cx + 25f * s
-                val ovalT = if (isChibi) baseY - 3f * s else baseY - 7f * s
-                rect.set(ovalL, ovalT, ovalR, baseY + 14.5f * s)
-                canvas.drawOval(rect, paint)
-                if (isChibi) {
+                MascotPose.CURLED -> {
+                    val baseY = cy + 6.5f * s
+                    angerX = cx + 18f * s
+                    angerY = baseY - 20f * s
+                    paint.style = Paint.Style.FILL
                     paint.color = torsoColor
-                    rect.set(cx - 13f * s, ovalT, cx + 13f * s, baseY + 10.5f * s)
+                    rect.set(cx - 23f * s, baseY - 7f * s, cx + 25f * s, baseY + 14.5f * s)
                     canvas.drawOval(rect, paint)
-                    drawChibiOutfitDetails(canvas, cx, baseY + 4f * s, 9.5f * s, 5.5f * s, s, config.species)
-                } else {
                     if (isLightBody) {
                         strokePaint.color = contourColor
                         strokePaint.strokeWidth = 1.1f * s
                         canvas.drawOval(rect, strokePaint)
                     }
                     drawCuteTail(canvas, cx + 21f * s, baseY + 5f * s, cx + 16f * s, baseY + 17f * s, cx - 6f * s, baseY + 14.5f * s, config.bodyColor, isLightBody, contourColor, s)
+                    val armW = if (isSolar) 7.4f * s else 9.5f * s
+                    if (leftExtended) {
+                        drawCurvedPawArm(canvas, cx - 9f * s, baseY + 5.5f * s, state.leftArm.currentX, state.leftArm.currentY, armW, armBodyColor, armPadColor, isLightBody || isSolar, true, true, s, isSolar)
+                    }
+                    if (rightExtended) {
+                        drawCurvedPawArm(canvas, cx + 9f * s, baseY + 5.5f * s, state.rightArm.currentX, state.rightArm.currentY, armW, armBodyColor, armPadColor, isLightBody || isSolar, true, false, s, isSolar)
+                    }
+                    drawHeadSlot(canvas, cx - 3f * s, baseY - 3.5f * s, earTilt * 0.6f, s * 0.96f, config, state, isLightBody, contourColor, customBitmap)
                 }
-                val armW = when {
-                    isChibi -> 4.6f * s
-                    isSolar -> 7.4f * s
-                    else -> 9.5f * s
-                }
-                if (leftExtended) {
-                    drawCurvedPawArm(canvas, cx - 9f * s, baseY + 5.5f * s, state.leftArm.currentX, state.leftArm.currentY, armW, armBodyColor, armPadColor, isLightBody || isChibi || isSolar, true, true, s, isChibi || isSolar, sleeveColor, bracelet)
-                }
-                if (rightExtended) {
-                    drawCurvedPawArm(canvas, cx + 9f * s, baseY + 5.5f * s, state.rightArm.currentX, state.rightArm.currentY, armW, armBodyColor, armPadColor, isLightBody || isChibi || isSolar, true, false, s, isChibi || isSolar, sleeveColor, bracelet)
-                }
-                drawHeadSlot(canvas, cx - 3f * s, if (isChibi) baseY - 7.5f * s else baseY - 3.5f * s, earTilt * 0.6f, s * 0.96f, config, state, isLightBody, contourColor, customBitmap)
-            }
 
-            MascotPose.PEEKING -> {
-                val peekY = cy + 3f * s
-                angerY = peekY - 20f * s
-                if (config.species == MascotSpecies.NANBAO) {
-                    drawNanBaoBackHair(canvas, cx, peekY - 2f * s, s * 0.94f, wide = false)
+                MascotPose.PEEKING -> {
+                    val peekY = cy + 3f * s
+                    angerY = peekY - 20f * s
+                    drawHeadSlot(canvas, cx, peekY - 3f * s, earTilt, s, config, state, isLightBody, contourColor, customBitmap)
+                    val armW = if (isSolar) 7.6f * s else 10.2f * s
+                    drawCurvedPawArm(canvas, cx - 12f * s, peekY + 10f * s, if (leftExtended) state.leftArm.currentX else cx - 12f * s, if (leftExtended) state.leftArm.currentY else peekY + 13f * s, armW, armBodyColor, armPadColor, isLightBody || isSolar, leftExtended, true, s, isSolar)
+                    drawCurvedPawArm(canvas, cx + 12f * s, peekY + 10f * s, if (rightExtended) state.rightArm.currentX else cx + 12f * s, if (rightExtended) state.rightArm.currentY else peekY + 13f * s, armW, armBodyColor, armPadColor, isLightBody || isSolar, rightExtended, false, s, isSolar)
                 }
-                drawHeadSlot(canvas, cx, peekY - 3f * s, earTilt, s, config, state, isLightBody, contourColor, customBitmap)
-                val armW = when {
-                    isChibi -> 4.8f * s
-                    isSolar -> 7.6f * s
-                    else -> 10.2f * s
-                }
-                val gripX = if (isChibi) 10f * s else 12f * s
-                drawCurvedPawArm(canvas, cx - gripX, peekY + 10f * s, if (leftExtended) state.leftArm.currentX else cx - gripX, if (leftExtended) state.leftArm.currentY else peekY + 13f * s, armW, armBodyColor, armPadColor, isLightBody || isChibi || isSolar, leftExtended, true, s, isChibi || isSolar, 0, bracelet)
-                drawCurvedPawArm(canvas, cx + gripX, peekY + 10f * s, if (rightExtended) state.rightArm.currentX else cx + gripX, if (rightExtended) state.rightArm.currentY else peekY + 13f * s, armW, armBodyColor, armPadColor, isLightBody || isChibi || isSolar, rightExtended, false, s, isChibi || isSolar, 0, bracelet)
-            }
 
-            MascotPose.STRETCH -> {
-                val baseY = cy + 5f * s
-                angerX = cx + 11f * s
-                angerY = baseY - 19f * s
-                if (config.species == MascotSpecies.NANBAO) {
-                    drawNanBaoBackHair(canvas, cx - 10f * s, baseY - 2f * s, s * 0.92f, wide = true)
-                }
-                if (!isChibi && !isSolar) {
-                    drawCuteTail(canvas, cx + 22f * s, baseY - 5f * s, cx + 31f * s, baseY - 22f * s + tailSwing * 0.5f, cx + 22f * s, baseY - 29f * s, config.bodyColor, isLightBody, contourColor, s)
-                }
-                paint.style = Paint.Style.FILL
-                paint.color = torsoColor
-                path.reset()
-                if (isChibi) {
-                    path.moveTo(cx - 16f * s, baseY + 11f * s)
-                    path.cubicTo(cx - 10f * s, baseY + 3f * s, cx + 6f * s, baseY - 6f * s, cx + 18f * s, baseY - 2f * s)
-                    path.cubicTo(cx + 23f * s, baseY + 1f * s, cx + 21f * s, baseY + 12f * s, cx + 14f * s, baseY + 13f * s)
-                    path.lineTo(cx - 16f * s, baseY + 13f * s)
-                } else {
+                MascotPose.STRETCH -> {
+                    val baseY = cy + 5f * s
+                    angerX = cx + 11f * s
+                    angerY = baseY - 19f * s
+                    if (!isSolar) {
+                        drawCuteTail(canvas, cx + 22f * s, baseY - 5f * s, cx + 31f * s, baseY - 22f * s + tailSwing * 0.5f, cx + 22f * s, baseY - 29f * s, config.bodyColor, isLightBody, contourColor, s)
+                    }
+                    paint.style = Paint.Style.FILL
+                    paint.color = torsoColor
+                    path.reset()
                     path.moveTo(cx - 19f * s, baseY + 12f * s)
                     path.cubicTo(cx - 12f * s, baseY + 1f * s, cx + 8f * s, baseY - 14f * s, cx + 23f * s, baseY - 7f * s)
                     path.cubicTo(cx + 30f * s, baseY - 2f * s, cx + 28f * s, baseY + 13f * s, cx + 18f * s, baseY + 15f * s)
                     path.lineTo(cx - 19f * s, baseY + 15f * s)
+                    path.close()
+                    canvas.drawPath(path, paint)
+                    if (isLightBody) {
+                        strokePaint.color = contourColor
+                        strokePaint.strokeWidth = 1.1f * s
+                        canvas.drawPath(path, strokePaint)
+                    }
+                    paint.color = if (isSolar) SOLAR_ORANGE else config.bodyColor
+                    rect.set(cx + 17f * s, baseY + 6f * s, cx + 26f * s, baseY + 20f * s)
+                    canvas.drawRoundRect(rect, 3.6f * s, 3.6f * s, paint)
+                    val armW = if (isSolar) 7.2f * s else 9.0f * s
+                    drawCurvedPawArm(canvas, cx - 11f * s, baseY + 9f * s, if (leftExtended) state.leftArm.currentX else cx - 25f * s, if (leftExtended) state.leftArm.currentY else baseY + 16f * s, armW, armBodyColor, armPadColor, isLightBody || isSolar, leftExtended, true, s, isSolar)
+                    drawCurvedPawArm(canvas, cx - 4f * s, baseY + 10.5f * s, if (rightExtended) state.rightArm.currentX else cx - 11f * s, if (rightExtended) state.rightArm.currentY else baseY + 17f * s, armW, armBodyColor, armPadColor, isLightBody || isSolar, rightExtended, false, s, isSolar)
+                    drawHeadSlot(canvas, cx - 10f * s, baseY - 2f * s, earTilt, s * 0.96f, config, state, isLightBody, contourColor, customBitmap)
                 }
-                path.close()
-                canvas.drawPath(path, paint)
-                if (isLightBody) {
-                    strokePaint.color = contourColor
-                    strokePaint.strokeWidth = 1.1f * s
-                    canvas.drawPath(path, strokePaint)
-                }
-                paint.color = legColor
-                rect.set(cx + (if (isChibi) 13f else 17f) * s, baseY + 6f * s, cx + (if (isChibi) 20f else 26f) * s, baseY + 20f * s)
-                canvas.drawRoundRect(rect, 3.6f * s, 3.6f * s, paint)
-                val armW = when {
-                    isChibi -> 4.5f * s
-                    isSolar -> 7.2f * s
-                    else -> 9.0f * s
-                }
-                drawCurvedPawArm(canvas, cx - 11f * s, baseY + 9f * s, if (leftExtended) state.leftArm.currentX else cx - 25f * s, if (leftExtended) state.leftArm.currentY else baseY + 16f * s, armW, armBodyColor, armPadColor, isLightBody || isChibi || isSolar, leftExtended, true, s, isChibi || isSolar, sleeveColor, bracelet)
-                drawCurvedPawArm(canvas, cx - 4f * s, baseY + 10.5f * s, if (rightExtended) state.rightArm.currentX else cx - 11f * s, if (rightExtended) state.rightArm.currentY else baseY + 17f * s, armW, armBodyColor, armPadColor, isLightBody || isChibi || isSolar, rightExtended, false, s, isChibi || isSolar, sleeveColor, bracelet)
-                drawHeadSlot(canvas, cx - 10f * s, if (isChibi) baseY - 6f * s else baseY - 2f * s, earTilt, s * 0.96f, config, state, isLightBody, contourColor, customBitmap)
-            }
 
-            MascotPose.SITTING -> {
-                if (config.species == MascotSpecies.NANBAO) {
-                    drawNanBaoBackHair(canvas, cx, cy - 5f * s, s, wide = false)
+                MascotPose.SITTING -> {
+                    val armW = if (isSolar) 7.6f * s else 10.5f * s
+                    drawCurvedPawArm(
+                        canvas = canvas,
+                        shoulderX = cx - 10.5f * s,
+                        shoulderY = cy + 5.5f * s,
+                        tipX = if (leftExtended) state.leftArm.currentX else cx - 10.0f * s,
+                        tipY = if (leftExtended) state.leftArm.currentY else cy + 29f * s,
+                        width = armW,
+                        bodyColor = armBodyColor,
+                        padColor = armPadColor,
+                        isLightBody = isLightBody || isSolar,
+                        extended = leftExtended,
+                        isLeft = true,
+                        s = s,
+                        isHumanHand = isSolar
+                    )
+                    drawCurvedPawArm(
+                        canvas = canvas,
+                        shoulderX = cx + 10.5f * s,
+                        shoulderY = cy + 5.5f * s,
+                        tipX = if (rightExtended) state.rightArm.currentX else cx + 10.0f * s,
+                        tipY = if (rightExtended) state.rightArm.currentY else cy + 29f * s,
+                        width = armW,
+                        bodyColor = armBodyColor,
+                        padColor = armPadColor,
+                        isLightBody = isLightBody || isSolar,
+                        extended = rightExtended,
+                        isLeft = false,
+                        s = s,
+                        isHumanHand = isSolar
+                    )
+                    paint.style = Paint.Style.FILL
+                    paint.color = torsoColor
+                    paint.alpha = 255
+                    rect.set(cx - 19.5f * s, cy - 1f * s, cx + 19.5f * s, cy + 20f * s)
+                    canvas.drawRoundRect(rect, 13f * s, 13f * s, paint)
+                    if (isLightBody) {
+                        strokePaint.color = contourColor
+                        strokePaint.strokeWidth = 1.1f * s
+                        canvas.drawRoundRect(rect, 13f * s, 13f * s, strokePaint)
+                    }
+                    drawHeadSlot(canvas, cx, cy - 6.5f * s, earTilt, s, config, state, isLightBody, contourColor, customBitmap)
                 }
-                val shX = if (isChibi) 8.8f * s else 10.5f * s
-                val armW = when {
-                    isChibi -> 4.8f * s
-                    isSolar -> 7.6f * s
-                    else -> 10.5f * s
-                }
-                val restDrop = if (isChibi) cy + 25f * s else cy + 29f * s
-                val restSpread = if (isChibi) 8.5f * s else 10.0f * s
-                drawCurvedPawArm(
-                    canvas = canvas,
-                    shoulderX = cx - shX,
-                    shoulderY = cy + 5.5f * s,
-                    tipX = if (leftExtended) state.leftArm.currentX else cx - restSpread,
-                    tipY = if (leftExtended) state.leftArm.currentY else restDrop,
-                    width = armW,
-                    bodyColor = armBodyColor,
-                    padColor = armPadColor,
-                    isLightBody = isLightBody || isChibi || isSolar,
-                    extended = leftExtended,
-                    isLeft = true,
-                    s = s,
-                    isHumanHand = isChibi || isSolar,
-                    sleeveColor = sleeveColor,
-                    silverBracelet = bracelet
-                )
-                drawCurvedPawArm(
-                    canvas = canvas,
-                    shoulderX = cx + shX,
-                    shoulderY = cy + 5.5f * s,
-                    tipX = if (rightExtended) state.rightArm.currentX else cx + restSpread,
-                    tipY = if (rightExtended) state.rightArm.currentY else restDrop,
-                    width = armW,
-                    bodyColor = armBodyColor,
-                    padColor = armPadColor,
-                    isLightBody = isLightBody || isChibi || isSolar,
-                    extended = rightExtended,
-                    isLeft = false,
-                    s = s,
-                    isHumanHand = isChibi || isSolar,
-                    sleeveColor = sleeveColor,
-                    silverBracelet = bracelet
-                )
-                paint.style = Paint.Style.FILL
-                paint.color = torsoColor
-                paint.alpha = 255
-                val tHalfW = if (isChibi) 10.5f * s else 19.5f * s
-                val tTop = if (isChibi) cy + 1f * s else cy - 1f * s
-                val tBot = if (isChibi) cy + 19f * s else cy + 20f * s
-                rect.set(cx - tHalfW, tTop, cx + tHalfW, tBot)
-                canvas.drawRoundRect(rect, if (isChibi) 7.0f * s else 13f * s, if (isChibi) 7.0f * s else 13f * s, paint)
-                if (isChibi) {
-                    drawChibiNeck(canvas, cx, tTop, s)
-                    drawChibiOutfitDetails(canvas, cx, (tTop + tBot) * 0.5f, tHalfW, (tBot - tTop) * 0.5f, s, config.species)
-                } else if (isLightBody) {
-                    strokePaint.color = contourColor
-                    strokePaint.strokeWidth = 1.1f * s
-                    canvas.drawRoundRect(rect, 13f * s, 13f * s, strokePaint)
-                }
-                drawHeadSlot(canvas, cx, if (isChibi) cy - 10.5f * s else cy - 6.5f * s, earTilt, s, config, state, isLightBody, contourColor, customBitmap)
             }
         }
 
@@ -490,93 +559,178 @@ class MascotRenderer {
         canvas.restore()
     }
 
-    private fun drawChibiNeck(canvas: Canvas, cx: Float, shirtTop: Float, s: Float) {
-        paint.style = Paint.Style.FILL
-        paint.color = CHIBI_SKIN
-        rect.set(cx - 3.2f * s, shirtTop - 4.5f * s, cx + 3.2f * s, shirtTop + 2.5f * s)
-        canvas.drawRoundRect(rect, 2f * s, 2f * s, paint)
-    }
-
-    private fun drawChibiHumanFace(canvas: Canvas, cx: Float, cy: Float, halfW: Float, s: Float, outlineColor: Int) {
-        // Slim rounded anime-chibi face with gentle soft chin (never a wide animal pancake!)
+    private fun drawCozyChibiTorso(
+        canvas: Canvas,
+        cx: Float,
+        top: Float,
+        bot: Float,
+        topHw: Float,
+        botHw: Float,
+        fillColor: Int,
+        outlineColor: Int,
+        s: Float
+    ) {
+        val midY = (top + bot) * 0.5f
         path.reset()
-        path.moveTo(cx - halfW, cy - 2f * s)
-        path.cubicTo(cx - halfW, cy - 12.5f * s, cx - halfW * 0.55f, cy - 15.0f * s, cx, cy - 15.0f * s)
-        path.cubicTo(cx + halfW * 0.55f, cy - 15.0f * s, cx + halfW, cy - 12.5f * s, cx + halfW, cy - 2f * s)
-        path.cubicTo(cx + halfW, cy + 9.0f * s, cx + halfW * 0.45f, cy + 14.5f * s, cx, cy + 15.2f * s)
-        path.cubicTo(cx - halfW * 0.45f, cy + 14.5f * s, cx - halfW, cy + 9.0f * s, cx - halfW, cy - 2f * s)
+        path.moveTo(cx - topHw, top + 3.0f * s)
+        path.quadTo(cx, top - 1.2f * s, cx + topHw, top + 3.0f * s)
+        path.quadTo(cx + botHw + 1.2f * s, midY, cx + botHw, bot - 2.0f * s)
+        path.quadTo(cx, bot + 1.2f * s, cx - botHw, bot - 2.0f * s)
+        path.quadTo(cx - botHw - 1.2f * s, midY, cx - topHw, top + 3.0f * s)
         path.close()
         paint.style = Paint.Style.FILL
-        paint.color = CHIBI_SKIN
+        paint.color = fillColor
         canvas.drawPath(path, paint)
         strokePaint.color = outlineColor
-        strokePaint.strokeWidth = 0.9f * s
+        strokePaint.strokeWidth = 1.3f * s
         canvas.drawPath(path, strokePaint)
     }
 
-    private fun drawNanBaoBackHair(canvas: Canvas, cx: Float, cy: Float, s: Float, wide: Boolean) {
-        // Tapered silky long brown hair flowing gracefully behind slim shoulders
-        val hw = if (wide) 19.5f * s else 17.8f * s
+    private fun drawChibiElasticArm(
+        canvas: Canvas,
+        sx: Float,
+        sy: Float,
+        tx: Float,
+        ty: Float,
+        width: Float,
+        skinColor: Int,
+        outlineColor: Int,
+        sleeveColor: Int,
+        extended: Boolean,
+        isLeft: Boolean,
+        silverBracelet: Boolean,
+        s: Float
+    ) {
+        val dx = tx - sx
+        val dy = ty - sy
+        val dist = kotlin.math.hypot(dx, dy).coerceAtLeast(1f)
+        val mx = (sx + tx) * 0.5f + if (extended) (if (isLeft) -6f else 6f) * s else (if (isLeft) -1.2f else 1.2f) * s
+        val my = (sy + ty) * 0.5f - if (extended) 5f * s else 0.5f * s
+        armPath.reset()
+        armPath.moveTo(sx, sy)
+        armPath.quadTo(mx, my, tx, ty)
+
+        val handR = width * 0.58f
+        // Pass 1: single unified outline for arm + palm (zero ball-joint wrist ring!)
+        strokePaint.color = outlineColor
+        strokePaint.strokeWidth = width + 2.4f * s
+        canvas.drawPath(armPath, strokePaint)
+        paint.style = Paint.Style.FILL
+        paint.color = outlineColor
+        canvas.drawCircle(tx, ty, handR + 1.15f * s, paint)
+
+        // Pass 2: seamless skin fill for arm + palm
+        strokePaint.color = skinColor
+        strokePaint.strokeWidth = width
+        canvas.drawPath(armPath, strokePaint)
+        paint.color = skinColor
+        canvas.drawCircle(tx, ty, handR, paint)
+
+        // Pass 3: directional short sleeve cuff pointing smoothly along the stretched arm vector
+        if (sleeveColor != 0) {
+            val sleeveLen = (dist * 0.28f).coerceAtMost(6.0f * s)
+            val ex = sx + (dx / dist) * sleeveLen
+            val ey = sy + (dy / dist) * sleeveLen
+            strokePaint.color = outlineColor
+            strokePaint.strokeWidth = width + 3.6f * s
+            canvas.drawLine(sx, sy, ex, ey, strokePaint)
+            strokePaint.color = sleeveColor
+            strokePaint.strokeWidth = width + 1.3f * s
+            canvas.drawLine(sx, sy, ex, ey, strokePaint)
+        }
+
+        // Signature layered silver wrist bracelet cue for NanBao
+        if (silverBracelet) {
+            val ux = (tx - mx) / kotlin.math.hypot(tx - mx, ty - my).coerceAtLeast(1f)
+            val uy = (ty - my) / kotlin.math.hypot(tx - mx, ty - my).coerceAtLeast(1f)
+            val wx = tx - ux * (width * 0.72f)
+            val wy = ty - uy * (width * 0.72f)
+            val px = -uy * (width * 0.44f)
+            val py = ux * (width * 0.44f)
+            strokePaint.color = CHIBI_SILVER
+            strokePaint.strokeWidth = 1.35f * s
+            canvas.drawLine(wx - px, wy - py, wx + px, wy + py, strokePaint)
+        }
+    }
+
+    private fun drawMochiChibiHeadPath(cx: Float, cy: Float, hw: Float, hTop: Float, hBot: Float) {
         path.reset()
-        path.moveTo(cx - hw * 0.88f, cy - 14f * s)
-        path.cubicTo(cx - hw * 1.05f, cy + 4f * s, cx - hw * 1.08f, cy + 20f * s, cx - hw * 0.72f, cy + 27f * s)
-        path.quadTo(cx, cy + 30f * s, cx + hw * 0.72f, cy + 27f * s)
-        path.cubicTo(cx + hw * 1.08f, cy + 20f * s, cx + hw * 1.05f, cy + 4f * s, cx + hw * 0.88f, cy - 14f * s)
+        path.moveTo(cx - hw, cy + 0.5f)
+        path.cubicTo(cx - hw, cy - hTop * 0.86f, cx - hw * 0.56f, cy - hTop, cx, cy - hTop)
+        path.cubicTo(cx + hw * 0.56f, cy - hTop, cx + hw, cy - hTop * 0.86f, cx + hw, cy + 0.5f)
+        path.cubicTo(cx + hw * 1.04f, cy + hBot * 0.72f, cx + hw * 0.48f, cy + hBot, cx, cy + hBot)
+        path.cubicTo(cx - hw * 0.48f, cy + hBot, cx - hw * 1.04f, cy + hBot * 0.72f, cx - hw, cy + 0.5f)
+        path.close()
+    }
+
+    private fun drawNanBaoBackHair(canvas: Canvas, cx: Float, cy: Float, s: Float, flowLen: Float) {
+        path.reset()
+        path.moveTo(cx - 17.0f * s, cy - 12f * s)
+        path.cubicTo(cx - 21.8f * s, cy - 1f * s, cx - 22.8f * s, cy + flowLen * 0.65f * s, cx - 18.0f * s, cy + flowLen * s)
+        path.quadTo(cx - 13.5f * s, cy + (flowLen - 2.0f) * s, cx - 10.5f * s, cy + (flowLen - 5.5f) * s)
+        path.quadTo(cx, cy + (flowLen - 3.0f) * s, cx + 10.5f * s, cy + (flowLen - 5.5f) * s)
+        path.quadTo(cx + 13.5f * s, cy + (flowLen - 2.0f) * s, cx + 18.0f * s, cy + flowLen * s)
+        path.cubicTo(cx + 22.8f * s, cy + flowLen * 0.65f * s, cx + 21.8f * s, cy - 1f * s, cx + 17.0f * s, cy - 12f * s)
+        path.quadTo(cx, cy - 19f * s, cx - 17.0f * s, cy - 12f * s)
         path.close()
         paint.style = Paint.Style.FILL
-        paint.color = NANBAO_HAIR_DARK
+        paint.color = NB_HAIR_BACK
         canvas.drawPath(path, paint)
-        paint.color = NANBAO_HAIR
-        rect.set(cx - hw + 1.5f * s, cy - 15f * s, cx + hw - 1.5f * s, cy + 23f * s)
-        canvas.drawRoundRect(rect, 12f * s, 12f * s, paint)
+        strokePaint.color = NB_OUTLINE
+        strokePaint.strokeWidth = 1.35f * s
+        canvas.drawPath(path, strokePaint)
     }
 
     private fun drawChibiOutfitDetails(
         canvas: Canvas,
         cx: Float,
-        cy: Float,
-        halfW: Float,
-        halfH: Float,
+        top: Float,
+        bot: Float,
+        hw: Float,
         s: Float,
         species: MascotSpecies
     ) {
         if (species == MascotSpecies.NANBAO) {
-            // Subtle white graphic print dots on black tee
-            paint.style = Paint.Style.FILL
-            paint.color = 0x99ECEFF4.toInt()
-            canvas.drawCircle(cx - 4f * s, cy + 1f * s, 1.0f * s, paint)
-            canvas.drawCircle(cx + 2f * s, cy + 3f * s, 1.1f * s, paint)
-            canvas.drawCircle(cx - 1f * s, cy - 1.5f * s, 0.8f * s, paint)
-            // Silver V-wing necklace
+            // Diagonal beige crossbody strap
+            strokePaint.color = NB_BAG_STRAP
+            strokePaint.strokeWidth = 2.1f * s
+            canvas.drawLine(cx - hw * 0.58f, top + 1.6f * s, cx + hw * 0.72f, bot - 3.6f * s, strokePaint)
+            // Crisp silver V-wing necklace
             strokePaint.color = CHIBI_SILVER
-            strokePaint.strokeWidth = 1.35f * s
-            canvas.drawLine(cx - 5f * s, cy - halfH + 1f * s, cx, cy - halfH + 6.5f * s, strokePaint)
-            canvas.drawLine(cx + 5f * s, cy - halfH + 1f * s, cx, cy - halfH + 6.5f * s, strokePaint)
-            // Crossbody beige bag strap + mini purse
-            strokePaint.color = NANBAO_BAG_STRAP
-            strokePaint.strokeWidth = 2.0f * s
-            canvas.drawLine(cx - 8f * s, cy - halfH + 1.5f * s, cx + halfW * 0.72f, cy + halfH * 0.5f, strokePaint)
-            paint.color = NANBAO_BAG
-            rect.set(cx + halfW * 0.42f, cy + halfH * 0.1f, cx + halfW * 0.98f, cy + halfH * 0.88f)
-            canvas.drawRoundRect(rect, 3.2f * s, 3.2f * s, paint)
-            strokePaint.color = 0xFFBA9268.toInt()
-            strokePaint.strokeWidth = 0.8f * s
-            canvas.drawRoundRect(rect, 3.2f * s, 3.2f * s, strokePaint)
-        } else {
-            // Kính Đen: crisp white undershirt V-collar + signature tiny white bottom hem triangle
+            strokePaint.strokeWidth = 1.45f * s
+            canvas.drawLine(cx - 4.8f * s, top + 1.4f * s, cx, top + 6.4f * s, strokePaint)
+            canvas.drawLine(cx + 4.8f * s, top + 1.4f * s, cx, top + 6.4f * s, strokePaint)
             paint.style = Paint.Style.FILL
+            paint.color = CHIBI_SILVER
+            canvas.drawCircle(cx, top + 6.6f * s, 1.4f * s, paint)
+            // Adorable rounded beige crossbody bag with gold clasp dot
+            val bx = cx + hw * 0.80f
+            val by = bot - 2.6f * s
+            rect.set(bx - 4.6f * s, by - 4.0f * s, bx + 4.6f * s, by + 4.0f * s)
+            paint.color = NB_BAG
+            canvas.drawRoundRect(rect, 2.4f * s, 2.4f * s, paint)
+            strokePaint.color = NB_BAG_TRIM
+            strokePaint.strokeWidth = 1.0f * s
+            canvas.drawRoundRect(rect, 2.4f * s, 2.4f * s, strokePaint)
+            rect.set(bx - 3.8f * s, by - 4.2f * s, bx + 3.8f * s, by + 0.4f * s)
+            canvas.drawArc(rect, 12f, 156f, false, strokePaint)
+            paint.color = NB_BAG_GOLD
+            canvas.drawCircle(bx, by + 0.3f * s, 1.0f * s, paint)
+        } else {
+            // Kính Đen: crisp white V undershirt peek at collar + signature tiny white hem triangle
+            paint.style = Paint.Style.FILL
+            paint.color = KD_WHITE
             path.reset()
-            path.moveTo(cx - 4.5f * s, cy - halfH)
-            path.lineTo(cx + 4.5f * s, cy - halfH)
-            path.lineTo(cx, cy - halfH + 6.2f * s)
+            path.moveTo(cx - 4.2f * s, top + 1.0f * s)
+            path.lineTo(cx + 4.2f * s, top + 1.0f * s)
+            path.lineTo(cx, top + 6.4f * s)
             path.close()
-            paint.color = 0xFFF2F4F8.toInt()
             canvas.drawPath(path, paint)
 
             path.reset()
-            path.moveTo(cx - 2.6f * s, cy + halfH)
-            path.lineTo(cx + 2.6f * s, cy + halfH)
-            path.lineTo(cx, cy + halfH - 5.2f * s)
+            path.moveTo(cx - 2.6f * s, bot - 0.4f * s)
+            path.lineTo(cx + 2.6f * s, bot - 0.4f * s)
+            path.lineTo(cx, bot - 5.0f * s)
             path.close()
             canvas.drawPath(path, paint)
         }
@@ -590,109 +744,129 @@ class MascotRenderer {
         config: MascotConfig,
         state: MascotState
     ) {
-        val lookX = if (config.eyeTrackingEnabled) state.lookX * 1.5f * s else 0f
-        val lookY = if (config.eyeTrackingEnabled) state.lookY * 1.2f * s else 0f
+        val lookX = if (config.eyeTrackingEnabled) state.lookX * 1.3f * s else 0f
+        val lookY = if (config.eyeTrackingEnabled) state.lookY * 1.0f * s else 0f
 
-        drawChibiHumanFace(canvas, cx, cy, 14.5f * s, s, 0x2A6E3F24)
-
-        // Sleek tapered side locks framing soft jawline
+        drawMochiChibiHeadPath(cx, cy, 15.6f * s, 13.6f * s, 13.4f * s)
         paint.style = Paint.Style.FILL
-        paint.color = NANBAO_HAIR
+        paint.color = NB_SKIN
+        canvas.drawPath(path, paint)
+        strokePaint.color = NB_OUTLINE
+        strokePaint.strokeWidth = 1.3f * s
+        canvas.drawPath(path, strokePaint)
+
+        // Flowing tapered side locks hugging cheeks
         for (dir in LR_DIRS) {
             path.reset()
-            path.moveTo(cx + dir * 13.5f * s, cy - 11f * s)
-            path.lineTo(cx + dir * 17.5f * s, cy - 8f * s)
-            path.quadTo(cx + dir * 18.2f * s, cy + 6f * s, cx + dir * 13.0f * s, cy + 16.5f * s)
-            path.quadTo(cx + dir * 11.2f * s, cy + 8f * s, cx + dir * 13.5f * s, cy - 11f * s)
+            path.moveTo(cx + dir * 12.8f * s, cy - 12.0f * s)
+            path.cubicTo(cx + dir * 19.6f * s, cy - 7.5f * s, cx + dir * 20.8f * s, cy + 7.5f * s, cx + dir * 15.8f * s, cy + 16.5f * s)
+            path.cubicTo(cx + dir * 16.6f * s, cy + 8.5f * s, cx + dir * 15.2f * s, cy - 1.0f * s, cx + dir * 12.8f * s, cy - 6.8f * s)
             path.close()
+            paint.style = Paint.Style.FILL
+            paint.color = NB_HAIR
             canvas.drawPath(path, paint)
+            strokePaint.color = NB_OUTLINE
+            strokePaint.strokeWidth = 1.15f * s
+            canvas.drawPath(path, strokePaint)
         }
 
-        // Expressive tall-cute anime dark brown eyes with delicate upper lash curve!
-        val ey = cy + 1.2f * s
-        val exOff = 6.2f * s
-        val erW = 3.5f * s
-        val erH = 4.1f * s
+        // Big warm expressive kawaii eyes
+        val ey = cy + 2.8f * s
+        val exOff = 6.9f * s
         if (state.annoyed && config.annoyedOnDeleteHold) {
-            strokePaint.color = 0xFF3E2414.toInt()
-            strokePaint.strokeWidth = 1.8f * s
-            canvas.drawLine(cx - exOff - 3.2f * s, ey - 2.2f * s, cx - exOff + 2.6f * s, ey + 1.1f * s, strokePaint)
-            canvas.drawLine(cx + exOff + 3.2f * s, ey - 2.2f * s, cx + exOff - 2.6f * s, ey + 1.1f * s, strokePaint)
-            paint.color = 0xFF3E2414.toInt()
-            canvas.drawCircle(cx - exOff, ey + 2.2f * s, 1.5f * s, paint)
-            canvas.drawCircle(cx + exOff, ey + 2.2f * s, 1.5f * s, paint)
+            strokePaint.color = NB_EYE
+            strokePaint.strokeWidth = 2.0f * s
+            for (dir in LR_DIRS) {
+                val ex = cx + dir * exOff
+                canvas.drawLine(ex - dir * 3.4f * s, ey + 0.6f * s, ex + dir * 3.0f * s, ey - 2.0f * s, strokePaint)
+                paint.style = Paint.Style.FILL
+                paint.color = NB_EYE
+                canvas.drawCircle(ex, ey + 2.2f * s, 1.85f * s, paint)
+            }
         } else if (state.blinkProgress > 0.68f) {
-            strokePaint.color = 0xFF3E2414.toInt()
-            strokePaint.strokeWidth = 1.6f * s
-            rect.set(cx - exOff - 3.4f * s, ey - 1.8f * s, cx - exOff + 3.4f * s, ey + 2.6f * s)
-            canvas.drawArc(rect, 190f, 160f, false, strokePaint)
-            rect.set(cx + exOff - 3.4f * s, ey - 1.8f * s, cx + exOff + 3.4f * s, ey + 2.6f * s)
-            canvas.drawArc(rect, 190f, 160f, false, strokePaint)
+            strokePaint.color = NB_EYE
+            strokePaint.strokeWidth = 2.0f * s
+            for (dir in LR_DIRS) {
+                rect.set(cx + dir * exOff - 3.6f * s, ey - 1.4f * s, cx + dir * exOff + 3.6f * s, ey + 4.2f * s)
+                canvas.drawArc(rect, 200f, 140f, false, strokePaint)
+            }
         } else {
             val scaleY = (1f - state.blinkProgress * 0.65f).coerceIn(0.32f, 1f)
             for (dir in LR_DIRS) {
                 val ex = cx + dir * exOff
-                paint.color = Color.WHITE
-                rect.set(ex - erW, ey - erH * scaleY, ex + erW, ey + erH * scaleY)
+                val px = ex + lookX * 0.7f
+                val py = ey + lookY * 0.6f * scaleY
+                paint.style = Paint.Style.FILL
+                paint.color = NB_EYE
+                rect.set(px - 3.6f * s, py - 4.0f * s * scaleY, px + 3.6f * s, py + 4.0f * s * scaleY)
                 canvas.drawOval(rect, paint)
-                val px = ex + lookX * 0.8f
-                val py = ey + lookY * 0.65f * scaleY
-                paint.color = 0xFF422718.toInt()
-                rect.set(px - erW * 0.78f, py - erH * 0.78f * scaleY, px + erW * 0.78f, py + erH * 0.78f * scaleY)
+                paint.color = NB_IRIS
+                rect.set(px - 2.5f * s, py - 0.6f * s * scaleY, px + 2.5f * s, py + 3.4f * s * scaleY)
                 canvas.drawOval(rect, paint)
-                // Delicate upper lash arc
-                strokePaint.color = 0xFF2D190E.toInt()
-                strokePaint.strokeWidth = 1.4f * s
-                rect.set(ex - erW - 0.5f * s, ey - erH * scaleY - 0.4f * s, ex + erW + 0.5f * s, ey + erH * 0.35f * scaleY)
-                canvas.drawArc(rect, 195f, 150f, false, strokePaint)
+                // Delicate lash flick
+                strokePaint.color = NB_EYE
+                strokePaint.strokeWidth = 1.3f * s
+                canvas.drawLine(ex + dir * 2.4f * s, ey - 3.1f * s * scaleY, ex + dir * 4.6f * s, ey - 3.6f * s * scaleY, strokePaint)
+                // Double sparkle catchlights
                 paint.color = Color.WHITE
-                canvas.drawCircle(px - 1.0f * s, py - 1.3f * s, 1.15f * s, paint)
-                canvas.drawCircle(px + 1.1f * s, py + 1.0f * s, 0.55f * s, paint)
+                canvas.drawCircle(px - 0.8f * s, py - 1.5f * s * scaleY, 1.35f * s, paint)
+                canvas.drawCircle(px + 1.5f * s, py + 1.6f * s * scaleY, 0.65f * s, paint)
             }
         }
 
-        // Delicate rosy cheeks
-        paint.color = if (config.showCheeks) config.cheekColor else CHIBI_BLUSH
-        paint.alpha = if (state.isHappyMood) 165 else if (config.showCheeks) 140 else 95
-        rect.set(cx - 11.2f * s, cy + 5.2f * s, cx - 6.8f * s, cy + 7.8f * s)
-        canvas.drawOval(rect, paint)
-        rect.set(cx + 6.8f * s, cy + 5.2f * s, cx + 11.2f * s, cy + 7.8f * s)
-        canvas.drawOval(rect, paint)
+        // Sweet rosy cheeks
+        paint.style = Paint.Style.FILL
+        paint.color = if (config.showCheeks) config.cheekColor else NB_CHEEK
+        paint.alpha = if (state.isHappyMood) 215 else if (config.showCheeks) 170 else 135
+        for (dir in LR_DIRS) {
+            rect.set(cx + dir * 11.4f * s - 2.9f * s, cy + 6.2f * s, cx + dir * 11.4f * s + 2.9f * s, cy + 8.9f * s)
+            canvas.drawOval(rect, paint)
+        }
         paint.alpha = 255
 
-        // Tiny sweet smile
-        strokePaint.color = 0xFF945040.toInt()
-        strokePaint.strokeWidth = 1.1f * s
+        // Tiny cute mouth
+        strokePaint.color = NB_MOUTH
+        strokePaint.strokeWidth = 1.25f * s
         if (state.annoyed && config.annoyedOnDeleteHold) {
-            rect.set(cx - 2.6f * s, cy + 8.5f * s, cx + 2.6f * s, cy + 11.6f * s)
-            canvas.drawArc(rect, 195f, 150f, false, strokePaint)
+            rect.set(cx - 2.5f * s, cy + 8.8f * s, cx + 2.5f * s, cy + 12.4f * s)
+            canvas.drawArc(rect, 200f, 140f, false, strokePaint)
+        } else if (state.isHappyMood) {
+            paint.color = 0xFFEC767A.toInt()
+            rect.set(cx - 2.2f * s, cy + 7.4f * s, cx + 2.2f * s, cy + 10.8f * s)
+            canvas.drawOval(rect, paint)
+            strokePaint.strokeWidth = 1.0f * s
+            canvas.drawOval(rect, strokePaint)
         } else {
-            rect.set(cx - 2.8f * s, cy + 6.8f * s, cx + 2.8f * s, cy + 10.2f * s)
-            canvas.drawArc(rect, 18f, 144f, false, strokePaint)
+            rect.set(cx - 2.6f * s, cy + 5.6f * s, cx + 2.6f * s, cy + 9.2f * s)
+            canvas.drawArc(rect, 25f, 130f, false, strokePaint)
         }
 
-        // Sleek rounded crown + delicate wispy bangs
-        paint.style = Paint.Style.FILL
-        paint.color = NANBAO_HAIR
-        rect.set(cx - 17.5f * s, cy - 18.8f * s, cx + 17.5f * s, cy + 1f * s)
-        canvas.drawArc(rect, 180f, 180f, true, paint)
+        // Smooth softly rounded crown + airy curved anime bangs (NO jagged triangles!)
         path.reset()
-        path.moveTo(cx - 15.8f * s, cy - 6.5f * s)
-        path.lineTo(cx - 9.8f * s, cy - 1.8f * s)
-        path.lineTo(cx - 4.8f * s, cy - 6.2f * s)
-        path.lineTo(cx, cy - 1.4f * s)
-        path.lineTo(cx + 4.8f * s, cy - 6.2f * s)
-        path.lineTo(cx + 9.8f * s, cy - 1.8f * s)
-        path.lineTo(cx + 15.8f * s, cy - 6.5f * s)
-        path.lineTo(cx + 16.5f * s, cy - 13.5f * s)
-        path.lineTo(cx - 16.5f * s, cy - 13.5f * s)
+        path.moveTo(cx - 18.6f * s, cy - 1.5f * s)
+        path.cubicTo(cx - 20.0f * s, cy - 15.2f * s, cx - 10.8f * s, cy - 19.6f * s, cx, cy - 19.6f * s)
+        path.cubicTo(cx + 10.8f * s, cy - 19.6f * s, cx + 20.0f * s, cy - 15.2f * s, cx + 18.6f * s, cy - 1.5f * s)
+        path.cubicTo(cx + 15.2f * s, cy - 4.8f * s, cx + 12.2f * s, cy - 6.0f * s, cx + 10.8f * s, cy - 2.2f * s)
+        path.quadTo(cx + 6.5f * s, cy - 5.5f * s, cx + 3.2f * s, cy - 1.8f * s)
+        path.quadTo(cx + 0.5f * s, cy - 7.6f * s, cx - 2.8f * s, cy - 2.2f * s)
+        path.quadTo(cx - 6.2f * s, cy - 6.2f * s, cx - 10.2f * s, cy - 2.0f * s)
+        path.cubicTo(cx - 12.0f * s, cy - 6.0f * s, cx - 15.2f * s, cy - 4.8f * s, cx - 18.6f * s, cy - 1.5f * s)
         path.close()
+        paint.style = Paint.Style.FILL
+        paint.color = NB_HAIR
         canvas.drawPath(path, paint)
+        strokePaint.color = NB_OUTLINE
+        strokePaint.strokeWidth = 1.3f * s
+        canvas.drawPath(path, strokePaint)
 
-        strokePaint.color = NANBAO_HAIR_SHINE
-        strokePaint.strokeWidth = 1.6f * s
-        rect.set(cx - 10f * s, cy - 14.5f * s, cx + 10f * s, cy - 8.2f * s)
-        canvas.drawArc(rect, 200f, 140f, false, strokePaint)
+        // Glossy caramel hair highlight arcs
+        strokePaint.color = NB_HAIR_HI
+        strokePaint.strokeWidth = 2.2f * s
+        rect.set(cx - 11.8f * s, cy - 13.0f * s, cx + 9.8f * s, cy - 4.0f * s)
+        canvas.drawArc(rect, 200f, 82f, false, strokePaint)
+        strokePaint.strokeWidth = 1.9f * s
+        rect.set(cx + 1.8f * s, cy - 11.6f * s, cx + 10.6f * s, cy - 6.4f * s)
+        canvas.drawArc(rect, 282f, 58f, false, strokePaint)
     }
 
     private fun drawKinhDenHead(
@@ -703,115 +877,155 @@ class MascotRenderer {
         config: MascotConfig,
         state: MascotState
     ) {
-        val lookX = if (config.eyeTrackingEnabled) state.lookX * 1.4f * s else 0f
-        val lookY = if (config.eyeTrackingEnabled) state.lookY * 1.1f * s else 0f
+        val lookX = if (config.eyeTrackingEnabled) state.lookX * 1.15f * s else 0f
+        val lookY = if (config.eyeTrackingEnabled) state.lookY * 0.9f * s else 0f
 
-        drawChibiHumanFace(canvas, cx, cy, 14.0f * s, s, 0x2A4A3A30)
+        // Cute rounded ears
+        for (dir in LR_DIRS) {
+            val ex = cx + dir * 15.4f * s
+            paint.style = Paint.Style.FILL
+            paint.color = KD_SKIN
+            canvas.drawCircle(ex, cy + 2.1f * s, 2.9f * s, paint)
+            strokePaint.color = KD_OUTLINE
+            strokePaint.strokeWidth = 1.2f * s
+            canvas.drawCircle(ex, cy + 2.1f * s, 2.9f * s, strokePaint)
+        }
 
-        // Small neat ears
+        // Matching soft rounded mochi head
+        drawMochiChibiHeadPath(cx, cy, 15.4f * s, 13.6f * s, 13.4f * s)
         paint.style = Paint.Style.FILL
-        paint.color = CHIBI_SKIN
-        canvas.drawCircle(cx - 14.2f * s, cy + 1.5f * s, 2.8f * s, paint)
-        canvas.drawCircle(cx + 14.2f * s, cy + 1.5f * s, 2.8f * s, paint)
-
-        // Sleek fluffy messy black chibi hair scaled cleanly to slimmer head
-        paint.color = KINH_HAIR
-        rect.set(cx - 16.8f * s, cy - 19.2f * s, cx + 16.8f * s, cy + 0.5f * s)
-        canvas.drawArc(rect, 175f, 190f, true, paint)
-        drawTriangle(canvas, cx - 17f * s, cy - 3.5f * s, cx - 19.8f * s, cy - 12f * s, cx - 11f * s, cy - 12f * s, KINH_HAIR)
-        drawTriangle(canvas, cx + 17f * s, cy - 3.5f * s, cx + 19.8f * s, cy - 12f * s, cx + 11f * s, cy - 12f * s, KINH_HAIR)
-        drawTriangle(canvas, cx - 8f * s, cy - 15f * s, cx - 4.5f * s, cy - 22.5f * s, cx + 1f * s, cy - 15.5f * s, KINH_HAIR)
-        drawTriangle(canvas, cx + 1f * s, cy - 15.5f * s, cx + 6.5f * s, cy - 21.5f * s, cx + 10.5f * s, cy - 14f * s, KINH_HAIR)
-        drawTriangle(canvas, cx - 12f * s, cy - 10f * s, cx - 7.5f * s, cy - 3.5f * s, cx - 2.5f * s, cy - 10f * s, KINH_HAIR)
-        drawTriangle(canvas, cx - 3f * s, cy - 10f * s, cx + 1.5f * s, cy - 3.2f * s, cx + 6.5f * s, cy - 10f * s, KINH_HAIR)
-        drawTriangle(canvas, cx + 5.5f * s, cy - 10f * s, cx + 10.5f * s, cy - 4.2f * s, cx + 14.5f * s, cy - 10f * s, KINH_HAIR)
-        strokePaint.color = KINH_HAIR_SHINE
-        strokePaint.strokeWidth = 1.4f * s
-        rect.set(cx - 9.5f * s, cy - 15.2f * s, cx + 8f * s, cy - 9.2f * s)
-        canvas.drawArc(rect, 200f, 130f, false, strokePaint)
-
-        // Gentle eyebrows
-        strokePaint.color = KINH_HAIR
+        paint.color = KD_SKIN
+        canvas.drawPath(path, paint)
+        strokePaint.color = KD_OUTLINE
         strokePaint.strokeWidth = 1.3f * s
-        val browTilt = if (state.annoyed && config.annoyedOnDeleteHold) 1.8f * s else 0f
-        canvas.drawLine(cx - 9.5f * s, cy - 4.2f * s - browTilt * 0.4f, cx - 3.6f * s, cy - 4.2f * s + browTilt, strokePaint)
-        canvas.drawLine(cx + 3.6f * s, cy - 4.2f * s + browTilt, cx + 9.5f * s, cy - 4.2f * s - browTilt * 0.4f, strokePaint)
+        canvas.drawPath(path, strokePaint)
 
-        // Calm gentle eyes behind slim black-silver glasses!
-        val ey = cy + 1.4f * s
-        val exOff = 6.2f * s
-        val er = 3.2f * s
+        // Friendly soft eyebrows peeking just above glasses rim
+        strokePaint.color = KD_HAIR
+        strokePaint.strokeWidth = 1.55f * s
+        val browTilt = if (state.annoyed && config.annoyedOnDeleteHold) 1.6f * s else 0f
+        for (dir in LR_DIRS) {
+            canvas.drawLine(
+                cx + dir * 3.8f * s, cy - 5.2f * s + browTilt,
+                cx + dir * 10.6f * s, cy - 5.8f * s - browTilt * 0.4f,
+                strokePaint
+            )
+        }
+
+        // Gentle warm dark eyes with clean breathing room inside the glasses!
+        val ey = cy + 2.2f * s
+        val exOff = 7.0f * s
         if (state.annoyed && config.annoyedOnDeleteHold) {
-            strokePaint.color = 0xFF222228.toInt()
-            strokePaint.strokeWidth = 1.6f * s
-            canvas.drawLine(cx - exOff - 2.8f * s, ey - 1.6f * s, cx - exOff + 2.2f * s, ey + 1.0f * s, strokePaint)
-            canvas.drawLine(cx + exOff + 2.8f * s, ey - 1.6f * s, cx + exOff - 2.2f * s, ey + 1.0f * s, strokePaint)
+            strokePaint.color = KD_EYE
+            strokePaint.strokeWidth = 1.9f * s
+            for (dir in LR_DIRS) {
+                val ex = cx + dir * exOff
+                canvas.drawLine(ex - dir * 2.9f * s, ey + 0.5f * s, ex + dir * 2.6f * s, ey - 1.8f * s, strokePaint)
+                paint.style = Paint.Style.FILL
+                paint.color = KD_EYE
+                canvas.drawCircle(ex, ey + 2.0f * s, 1.55f * s, paint)
+            }
         } else if (state.blinkProgress > 0.68f) {
-            strokePaint.color = 0xFF222228.toInt()
-            strokePaint.strokeWidth = 1.5f * s
-            rect.set(cx - exOff - 3.0f * s, ey - 1.6f * s, cx - exOff + 3.0f * s, ey + 2.2f * s)
-            canvas.drawArc(rect, 190f, 160f, false, strokePaint)
-            rect.set(cx + exOff - 3.0f * s, ey - 1.6f * s, cx + exOff + 3.0f * s, ey + 2.2f * s)
-            canvas.drawArc(rect, 190f, 160f, false, strokePaint)
+            strokePaint.color = KD_EYE
+            strokePaint.strokeWidth = 1.85f * s
+            for (dir in LR_DIRS) {
+                rect.set(cx + dir * exOff - 3.1f * s, ey - 1.1f * s, cx + dir * exOff + 3.1f * s, ey + 3.9f * s)
+                canvas.drawArc(rect, 200f, 140f, false, strokePaint)
+            }
         } else {
             val scaleY = (1f - state.blinkProgress * 0.65f).coerceIn(0.32f, 1f)
             for (dir in LR_DIRS) {
                 val ex = cx + dir * exOff
-                paint.style = Paint.Style.FILL
-                paint.color = Color.WHITE
-                rect.set(ex - er, ey - er * scaleY, ex + er, ey + er * scaleY)
-                canvas.drawOval(rect, paint)
-                val px = ex + lookX * 0.75f
+                val px = ex + lookX * 0.7f
                 val py = ey + lookY * 0.6f * scaleY
-                paint.color = 0xFF231F20.toInt()
-                canvas.drawCircle(px, py, er * 0.70f * scaleY.coerceAtLeast(0.6f), paint)
+                paint.style = Paint.Style.FILL
+                paint.color = KD_EYE
+                rect.set(px - 2.75f * s, py - 2.9f * s * scaleY, px + 2.75f * s, py + 2.9f * s * scaleY)
+                canvas.drawOval(rect, paint)
+                paint.color = KD_IRIS
+                rect.set(px - 1.8f * s, py - 0.4f * s * scaleY, px + 1.8f * s, py + 2.4f * s * scaleY)
+                canvas.drawOval(rect, paint)
                 paint.color = Color.WHITE
-                canvas.drawCircle(px - 0.9f * s, py - 1.0f * s, 0.95f * s, paint)
+                canvas.drawCircle(px - 0.65f * s, py - 1.05f * s * scaleY, 1.05f * s, paint)
+                canvas.drawCircle(px + 1.0f * s, py + 1.1f * s * scaleY, 0.5f * s, paint)
             }
         }
 
-        // Sleek proportional black & silver-rimmed glasses
-        paint.style = Paint.Style.FILL
-        paint.color = 0x20FFFFFF
-        rect.set(cx - 11.2f * s, cy - 2.6f * s, cx - 1.6f * s, cy + 5.2f * s)
-        canvas.drawRoundRect(rect, 2.6f * s, 2.6f * s, paint)
-        strokePaint.color = 0xFF1A1C22.toInt()
-        strokePaint.strokeWidth = 1.45f * s
-        canvas.drawRoundRect(rect, 2.6f * s, 2.6f * s, strokePaint)
-
-        rect.set(cx + 1.6f * s, cy - 2.6f * s, cx + 11.2f * s, cy + 5.2f * s)
-        canvas.drawRoundRect(rect, 2.6f * s, 2.6f * s, paint)
-        canvas.drawRoundRect(rect, 2.6f * s, 2.6f * s, strokePaint)
-
+        // Signature rounded-square black & silver glasses (translucent lenses so eyes shine clearly!)
+        for (dir in LR_DIRS) {
+            val lx0 = if (dir > 0) cx + 1.5f * s else cx - 12.9f * s
+            val lx1 = if (dir > 0) cx + 12.9f * s else cx - 1.5f * s
+            rect.set(lx0, cy - 2.6f * s, lx1, cy + 6.4f * s)
+            paint.style = Paint.Style.FILL
+            paint.color = KD_LENS
+            canvas.drawRoundRect(rect, 3.6f * s, 3.6f * s, paint)
+            strokePaint.color = KD_GLASS
+            strokePaint.strokeWidth = 1.65f * s
+            canvas.drawRoundRect(rect, 3.6f * s, 3.6f * s, strokePaint)
+            // Soft diagonal lens glare
+            strokePaint.color = 0x99FFFFFF.toInt()
+            strokePaint.strokeWidth = 1.15f * s
+            canvas.drawLine(lx0 + 2.2f * s, cy - 0.6f * s, lx0 + 4.3f * s, cy + 1.8f * s, strokePaint)
+            // Silver hinge dot + side arm
+            val hx = if (dir > 0) lx1 else lx0
+            paint.color = CHIBI_SILVER
+            canvas.drawCircle(hx, cy + 1.6f * s, 0.85f * s, paint)
+            strokePaint.color = KD_GLASS
+            strokePaint.strokeWidth = 1.25f * s
+            canvas.drawLine(cx + dir * 12.9f * s, cy + 1.6f * s, cx + dir * 15.5f * s, cy + 1.9f * s, strokePaint)
+        }
         strokePaint.color = CHIBI_SILVER
-        strokePaint.strokeWidth = 1.15f * s
-        canvas.drawLine(cx - 1.6f * s, cy + 1.0f * s, cx + 1.6f * s, cy + 1.0f * s, strokePaint)
-        canvas.drawLine(cx - 11.2f * s, cy + 0.8f * s, cx - 14.0f * s, cy + 1.3f * s, strokePaint)
-        canvas.drawLine(cx + 11.2f * s, cy + 0.8f * s, cx + 14.0f * s, cy + 1.3f * s, strokePaint)
-        strokePaint.color = 0x77FFFFFF
-        strokePaint.strokeWidth = 0.8f * s
-        canvas.drawLine(cx - 9.4f * s, cy - 1.2f * s, cx - 7.4f * s, cy + 1.0f * s, strokePaint)
-        canvas.drawLine(cx + 3.4f * s, cy - 1.2f * s, cx + 5.4f * s, cy + 1.0f * s, strokePaint)
+        strokePaint.strokeWidth = 1.5f * s
+        canvas.drawLine(cx - 1.7f * s, cy + 1.6f * s, cx + 1.7f * s, cy + 1.6f * s, strokePaint)
 
-        if (config.showCheeks || state.isHappyMood) {
-            paint.color = if (config.showCheeks) config.cheekColor else CHIBI_BLUSH
-            paint.alpha = if (state.isHappyMood) 130 else 85
-            rect.set(cx - 10.6f * s, cy + 6.2f * s, cx - 6.8f * s, cy + 8.6f * s)
+        // Gentle warm blush + sweet smile
+        paint.style = Paint.Style.FILL
+        paint.color = if (config.showCheeks) config.cheekColor else KD_CHEEK
+        paint.alpha = if (state.isHappyMood) 165 else if (config.showCheeks) 110 else 80
+        for (dir in LR_DIRS) {
+            rect.set(cx + dir * 10.6f * s - 2.4f * s, cy + 7.2f * s, cx + dir * 10.6f * s + 2.4f * s, cy + 9.4f * s)
             canvas.drawOval(rect, paint)
-            rect.set(cx + 6.8f * s, cy + 6.2f * s, cx + 10.6f * s, cy + 8.6f * s)
-            canvas.drawOval(rect, paint)
-            paint.alpha = 255
         }
+        paint.alpha = 255
 
-        strokePaint.color = 0xFF7A483A.toInt()
-        strokePaint.strokeWidth = 1.1f * s
+        strokePaint.color = KD_MOUTH
+        strokePaint.strokeWidth = 1.2f * s
         if (state.annoyed && config.annoyedOnDeleteHold) {
-            rect.set(cx - 2.6f * s, cy + 9.0f * s, cx + 2.6f * s, cy + 12.0f * s)
-            canvas.drawArc(rect, 195f, 150f, false, strokePaint)
+            rect.set(cx - 2.5f * s, cy + 9.0f * s, cx + 2.5f * s, cy + 12.4f * s)
+            canvas.drawArc(rect, 200f, 140f, false, strokePaint)
         } else {
-            rect.set(cx - 2.9f * s, cy + 7.2f * s, cx + 2.9f * s, cy + 10.4f * s)
-            canvas.drawArc(rect, 18f, 144f, false, strokePaint)
+            rect.set(cx - 2.6f * s, cy + 5.8f * s, cx + 2.6f * s, cy + 9.4f * s)
+            canvas.drawArc(rect, 24f, 132f, false, strokePaint)
         }
+
+        // Stylish fluffy layered dark-charcoal hair with gentle curved sweeps (zero spikes!)
+        path.reset()
+        path.moveTo(cx - 17.0f * s, cy - 1.0f * s)
+        path.cubicTo(cx - 21.0f * s, cy - 10.5f * s, cx - 14.8f * s, cy - 20.0f * s, cx - 2.5f * s, cy - 20.5f * s)
+        path.quadTo(cx + 4.5f * s, cy - 22.0f * s, cx + 10.2f * s, cy - 18.8f * s)
+        path.cubicTo(cx + 19.2f * s, cy - 16.0f * s, cx + 21.2f * s, cy - 8.5f * s, cx + 17.0f * s, cy - 1.0f * s)
+        path.quadTo(cx + 14.4f * s, cy - 3.0f * s, cx + 13.4f * s, cy - 7.5f * s)
+        path.quadTo(cx + 9.2f * s, cy - 2.8f * s, cx + 5.8f * s, cy - 7.2f * s)
+        path.quadTo(cx + 1.5f * s, cy - 2.0f * s, cx - 2.4f * s, cy - 6.8f * s)
+        path.quadTo(cx - 6.2f * s, cy - 2.6f * s, cx - 9.8f * s, cy - 7.2f * s)
+        path.quadTo(cx - 13.2f * s, cy - 3.2f * s, cx - 14.6f * s, cy - 7.0f * s)
+        path.quadTo(cx - 15.8f * s, cy - 3.0f * s, cx - 17.0f * s, cy - 1.0f * s)
+        path.close()
+        paint.style = Paint.Style.FILL
+        paint.color = KD_HAIR
+        canvas.drawPath(path, paint)
+        strokePaint.color = KD_OUTLINE
+        strokePaint.strokeWidth = 1.25f * s
+        canvas.drawPath(path, strokePaint)
+
+        // Cool subtle slate-blue highlights so dark hair pops cleanly on dark keyboards too!
+        strokePaint.color = KD_HAIR_HI
+        strokePaint.strokeWidth = 2.15f * s
+        rect.set(cx - 11.6f * s, cy - 14.4f * s, cx + 8.6f * s, cy - 6.0f * s)
+        canvas.drawArc(rect, 198f, 88f, false, strokePaint)
+        strokePaint.strokeWidth = 1.8f * s
+        rect.set(cx + 2.8f * s, cy - 13.2f * s, cx + 10.8f * s, cy - 8.4f * s)
+        canvas.drawArc(rect, 286f, 58f, false, strokePaint)
     }
 
     private fun drawSolarHead(
@@ -1369,19 +1583,36 @@ class MascotRenderer {
     }
 
     companion object {
-        private const val CHIBI_SKIN = 0xFFFDE0CA.toInt()
-        private const val CHIBI_BLUSH = 0xFFFF9FB6.toInt()
-        private const val CHIBI_SHIRT = 0xFF202228.toInt()
-        private const val CHIBI_SILVER = 0xFFDCE2EC.toInt()
-        private const val NANBAO_HAIR = 0xFF7B4728.toInt()
-        private const val NANBAO_HAIR_DARK = 0xFF5A311A.toInt()
-        private const val NANBAO_HAIR_SHINE = 0xFFB57850.toInt()
-        private const val NANBAO_PANTS = 0xFF8F939B.toInt()
-        private const val NANBAO_BAG = 0xFFF0D4B0.toInt()
-        private const val NANBAO_BAG_STRAP = 0xFFD4AD80.toInt()
-        private const val KINH_HAIR = 0xFF1D1F25.toInt()
-        private const val KINH_HAIR_SHINE = 0xFF424754.toInt()
-        private const val KINH_SHIRT = 0xFF1B1D22.toInt()
+        private const val CHIBI_SILVER = 0xFFE8EEF8.toInt()
+        private const val NB_OUTLINE = 0xFF4C2C1E.toInt()
+        private const val NB_HAIR = 0xFF8A5230.toInt()
+        private const val NB_HAIR_BACK = 0xFF663820.toInt()
+        private const val NB_HAIR_HI = 0xFFC48658.toInt()
+        private const val NB_SKIN = 0xFFFFE8D8.toInt()
+        private const val NB_CHEEK = 0xFFFF98B2.toInt()
+        private const val NB_SHIRT = 0xFF30323A.toInt()
+        private const val NB_PANTS = 0xFF989EAA.toInt()
+        private const val NB_SHOE = 0xFF362A28.toInt()
+        private const val NB_BAG = 0xFFF6E0C0.toInt()
+        private const val NB_BAG_TRIM = 0xFFAC8056.toInt()
+        private const val NB_BAG_STRAP = 0xFFDAB284.toInt()
+        private const val NB_BAG_GOLD = 0xFFF0C256.toInt()
+        private const val NB_EYE = 0xFF3A2216.toInt()
+        private const val NB_IRIS = 0xFF7E4A2C.toInt()
+        private const val NB_MOUTH = 0xFFA25048.toInt()
+        private const val KD_OUTLINE = 0xFF20242E.toInt()
+        private const val KD_HAIR = 0xFF2E3442.toInt()
+        private const val KD_HAIR_HI = 0xFF6C7892.toInt()
+        private const val KD_SKIN = 0xFFFFE4D0.toInt()
+        private const val KD_CHEEK = 0xFFFF98A2.toInt()
+        private const val KD_SHIRT = 0xFF30343E.toInt()
+        private const val KD_WHITE = 0xFFF8FAFE.toInt()
+        private const val KD_PANTS = 0xFF242730.toInt()
+        private const val KD_GLASS = 0xFF181A22.toInt()
+        private const val KD_LENS = 0x3AE1F0FF
+        private const val KD_EYE = 0xFF2C2422.toInt()
+        private const val KD_IRIS = 0xFF665244.toInt()
+        private const val KD_MOUTH = 0xFF96524A.toInt()
         private const val SOLAR_GOLD = 0xFFFFD85E.toInt()
         private const val SOLAR_GLOW = 0xFFFFF2A8.toInt()
         private const val SOLAR_ORANGE = 0xFFFFA536.toInt()
