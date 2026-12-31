@@ -534,6 +534,7 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
             commitConfig(config.copy(mascot = config.mascot.copy(pose = pose, enabled = true)))
             renderControls()
         }
+        addInfoCard("Tương tác trực tiếp: Chạm vào pet để chào hỏi · Chạm đúp để thả tim · Vuốt trái/phải lên đầu pet để xoa đầu! NanBao & Kính Đen cũng vươn tay gõ phím y như thú cưng.")
 
         val imgRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         imgRow.addView(makePillButton("Chọn ảnh PNG/JPG riêng", 0xFFF25C78.toInt(), Color.WHITE) {

@@ -170,11 +170,14 @@ class PawKeyboardView @JvmOverloads constructor(
     private var bsLastStepX: Float = 0f
     private var bsSwipedWord: Boolean = false
     private var longPressTriggered: Boolean = false
+    private var touchingPet: Boolean = false
+    private var petDownX: Float = 0f
+    private var petRubTriggered: Boolean = false
+    private var lastPetTapMs: Long = 0L
+    private var petLineCursor: Int = 0
 
     private var customBitmap: Bitmap? = null
     private var loadedCustomFileName: String? = null
-    private var spriteAtlasBitmap: Bitmap? = null
-    private var loadedSpriteSpecies: MascotSpecies? = null
 
     private val mascotState = MascotState()
     private val mascotRenderer = MascotRenderer()
@@ -428,6 +431,56 @@ class PawKeyboardView @JvmOverloads constructor(
         invalidate()
     }
 
+    fun triggerWelcomeGreeting() {
+        val geo = geometry ?: return
+        if (!config.mascot.enabled) return
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val greeting = when (hour) {
+            in 5..10 -> "Chào buổi sáng!"
+            in 11..13 -> "Nghỉ trưa nhé!"
+            in 14..17 -> "Buổi chiều vui!"
+            in 18..22 -> "Chào buổi tối!"
+            else -> "Ngủ sớm nha~"
+        }
+        val showed = mascotState.triggerGreeting(
+            anchorX = geo.mascotAnchorX,
+            anchorY = geo.mascotAnchorY,
+            text = greeting,
+            nowMs = System.currentTimeMillis()
+        )
+        if (showed) {
+            ensureAnimating()
+            invalidate()
+        }
+    }
+
+    private fun pickPetTapLine(isDoubleTap: Boolean): String {
+        val lines = when (config.mascot.species) {
+            MascotSpecies.NANBAO -> if (isDoubleTap) listOf("Yêu nhất nè!", "Thương quá!") else listOf("NanBao đây!", "Gõ vui nhé!", "Hì hì~")
+            MascotSpecies.KINH_DEN -> if (isDoubleTap) listOf("Thương em!", "Ở đây nè!") else listOf("Chào bạn!", "Có mình rồi!", "Hả gì nè?")
+            MascotSpecies.CAT -> if (isDoubleTap) listOf("Purr purr~", "Yêu quá!") else listOf("Meow~", "Mình nè!", "Gõ vui nha!")
+            MascotSpecies.BUNNY -> if (isDoubleTap) listOf("Nhảy tưng~", "Thương lắm!") else listOf("Chào nha!", "Hí hí!", "Tai cụp nè!")
+            MascotSpecies.SHIBA -> if (isDoubleTap) listOf("Gâu yêu!", "Vui quá!") else listOf("Woof~", "Ngoan nè!", "Hello!")
+            MascotSpecies.BEAR -> if (isDoubleTap) listOf("Ôm chặt~", "Ấm áp!") else listOf("Chào nha!", "Mũm mĩm~", "Hì hì!")
+            MascotSpecies.FROG -> if (isDoubleTap) listOf("Ộp yêu!", "Cố lên!") else listOf("Ộp ộp~", "Chào nhé!", "Vui lên!")
+            MascotSpecies.FOX -> if (isDoubleTap) listOf("Thả tim~", "Cưng quá!") else listOf("Hế lô!", "Mình đây!", "Xinh nha!")
+            MascotSpecies.CUSTOM_IMAGE -> if (isDoubleTap) listOf("Thương lắm!", "Yêu quá!") else listOf("Chào bạn!", "Hì hì!", "Mình nè!")
+        }
+        return lines[(petLineCursor++).mod(lines.size)]
+    }
+
+    private fun pickPetRubLine(): String {
+        val lines = listOf("Êm quá~", "Thích ghê!", "Xoa nữa đi!", "Ngoan lắm~")
+        return lines[(petLineCursor++).mod(lines.size)]
+    }
+
+    private fun isHitOnPet(x: Float, y: Float, geo: KeyboardGeometry, d: Float): Boolean {
+        if (!config.mascot.enabled) return false
+        val s = d * config.mascot.scale
+        val dx = abs(x - geo.mascotAnchorX)
+        return dx <= 28f * s && y in (geo.mascotAnchorY - 40f * s)..(geo.mascotAnchorY + 20f * s)
+    }
+
     fun closeDrawers() {
         if (drawer != QuickDrawer.NONE) {
             stopAllGifDrawables()
@@ -449,9 +502,6 @@ class PawKeyboardView @JvmOverloads constructor(
         customBitmap?.recycle()
         customBitmap = null
         loadedCustomFileName = null
-        spriteAtlasBitmap?.recycle()
-        spriteAtlasBitmap = null
-        loadedSpriteSpecies = null
         thumbCache.values.forEach { if (!it.isRecycled) it.recycle() }
         thumbCache.clear()
     }
@@ -505,31 +555,14 @@ class PawKeyboardView @JvmOverloads constructor(
 
     private fun reloadCustomMascotIfNeeded() {
         val fileName = config.mascot.customImageFileName
-        if (fileName != loadedCustomFileName || (fileName != null && customBitmap == null)) {
-            customBitmap?.recycle()
-            customBitmap = null
-            loadedCustomFileName = fileName
-            if (fileName != null) {
-                val file = mascotFileProvider?.invoke(fileName)
-                if (file != null && file.exists()) {
-                    customBitmap = runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
-                }
-            }
-        }
-        val species = config.mascot.species
-        val assetPath = when (species) {
-            MascotSpecies.NANBAO -> "pets/nanbao.webp"
-            MascotSpecies.KINH_DEN -> "pets/kinhden.webp"
-            else -> null
-        }
-        if (species != loadedSpriteSpecies || (assetPath != null && spriteAtlasBitmap == null)) {
-            spriteAtlasBitmap?.recycle()
-            spriteAtlasBitmap = null
-            loadedSpriteSpecies = species
-            if (assetPath != null) {
-                spriteAtlasBitmap = runCatching {
-                    context.assets.open(assetPath).use { BitmapFactory.decodeStream(it) }
-                }.getOrNull()
+        if (fileName == loadedCustomFileName && (fileName == null || customBitmap != null)) return
+        customBitmap?.recycle()
+        customBitmap = null
+        loadedCustomFileName = fileName
+        if (fileName != null) {
+            val file = mascotFileProvider?.invoke(fileName)
+            if (file != null && file.exists()) {
+                customBitmap = runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
             }
         }
     }
@@ -621,8 +654,17 @@ class PawKeyboardView @JvmOverloads constructor(
                 anchorX = geo.mascotAnchorX,
                 anchorY = geo.mascotAnchorY,
                 density = d,
-                customBitmap = customBitmap,
-                spriteAtlas = spriteAtlasBitmap
+                customBitmap = customBitmap
+            )
+            mascotRenderer.drawGreetingBubble(
+                canvas = canvas,
+                state = mascotState,
+                config = config.mascot,
+                anchorX = geo.mascotAnchorX,
+                anchorY = geo.mascotAnchorY,
+                canvasWidth = geo.widthPx,
+                accentColor = c.accentBg,
+                density = d
             )
         }
 
@@ -1436,6 +1478,15 @@ class PawKeyboardView @JvmOverloads constructor(
                     }
                     return true
                 }
+                if (touchingPet) {
+                    if (abs(x - petDownX) > 10f * d || petRubTriggered) {
+                        petRubTriggered = true
+                        mascotState.triggerPetRub(x, geo.mascotAnchorX, geo.mascotAnchorY, pickPetRubLine())
+                        ensureAnimating()
+                        invalidate()
+                    }
+                    return true
+                }
                 if (drawer != QuickDrawer.NONE) return true
 
                 // IME / Spacebar horizontal cursor swipe (Space, VI/EN, 🌐)
@@ -1530,6 +1581,8 @@ class PawKeyboardView @JvmOverloads constructor(
                     spaceSwiped = false
                     bsSwipedWord = false
                     longPressTriggered = false
+                    touchingPet = false
+                    petRubTriggered = false
                     drawerDragging = false
                     activePointerId = MotionEvent.INVALID_POINTER_ID
                     shiftPointerId = MotionEvent.INVALID_POINTER_ID
@@ -1555,6 +1608,14 @@ class PawKeyboardView @JvmOverloads constructor(
                 playFeedback(isAccent = true)
                 return
             }
+        }
+
+        // Direct pet interaction: tap, double-tap, or rub head!
+        if (isHitOnPet(x, y, geo, resources.displayMetrics.density)) {
+            touchingPet = true
+            petDownX = x
+            petRubTriggered = false
+            return
         }
 
         geo.hitTestToolbar(x, y)?.let { btn ->
@@ -1610,6 +1671,32 @@ class PawKeyboardView @JvmOverloads constructor(
     private fun finishActiveTouch(upX: Float, upY: Float) {
         handler.removeCallbacks(deleteRepeatRunnable)
         handler.removeCallbacks(longPressRunnable)
+
+        if (touchingPet) {
+            if (petRubTriggered) {
+                mascotState.endPetRub()
+            } else {
+                val now = System.currentTimeMillis()
+                val isDouble = now - lastPetTapMs in 50L..340L
+                lastPetTapMs = if (isDouble) 0L else now
+                val geo = geometry
+                if (geo != null) {
+                    mascotState.triggerPetTap(
+                        geo.mascotAnchorX,
+                        geo.mascotAnchorY,
+                        pickPetTapLine(isDouble),
+                        isDoubleTap = isDouble
+                    )
+                    playFeedback(isAccent = isDouble)
+                }
+            }
+            touchingPet = false
+            petRubTriggered = false
+            activePointerId = MotionEvent.INVALID_POINTER_ID
+            ensureAnimating()
+            invalidate()
+            return
+        }
 
         if ((drawer == QuickDrawer.CLIPBOARD || drawer == QuickDrawer.MEDIA) && !drawerDragging) {
             val hit = drawerHits.firstOrNull { it.bounds.contains(upX, upY) }

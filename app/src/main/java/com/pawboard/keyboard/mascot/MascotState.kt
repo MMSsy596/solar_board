@@ -56,9 +56,22 @@ class MascotState {
     var deleteComboCount: Int = 0
     var comboFadeMs: Float = 0f
 
+    // Direct pet interactions (tap, double-tap, head-rub, time-aware greeting)
+    var pettingActive: Boolean = false
+    var happyMs: Float = 0f
+    var petSwayPhase: Float = 0f
+    var happyBubbleText: String = ""
+    var happyBubbleMs: Float = 0f
+    var happyBubbleMaxMs: Float = 2000f
+    private var lastRubHeartMs: Float = 0f
+    private var rubElapsedMs: Float = 0f
+    var lastGreetingTimeMs: Long = 0L
+
     private var nextArmIsLeft = true
     private var stampCursor = 0
     val stamps: Array<PawPrintStamp> = Array(MAX_STAMPS) { PawPrintStamp() }
+
+    val isHappyMood: Boolean get() = pettingActive || happyMs > 0f
 
     val hasActiveAnimation: Boolean
         get() = leftArm.active ||
@@ -66,6 +79,9 @@ class MascotState {
             leftArm.heldByTouch ||
             rightArm.heldByTouch ||
             annoyed ||
+            pettingActive ||
+            happyMs > 0f ||
+            happyBubbleMs > 0f ||
             headBounce > 0.02f ||
             earWiggle > 0.02f ||
             blinkProgress > 0.01f ||
@@ -182,6 +198,82 @@ class MascotState {
         leftArm.heldByTouch = false
         rightArm.heldByTouch = false
         annoyed = false
+        pettingActive = false
+    }
+
+    fun triggerPetTap(anchorX: Float, anchorY: Float, text: String, isDoubleTap: Boolean = false) {
+        idleMs = 0f
+        annoyed = false
+        headBounce = 1.0f
+        earWiggle = 1.0f
+        happyMs = if (isDoubleTap) 1200f else 650f
+        showBubble(text, if (isDoubleTap) 2200f else 1850f)
+        val count = if (isDoubleTap) 4 else 2
+        repeat(count) { i ->
+            spawnFloatingHeart(
+                anchorX + (Random.nextFloat() * 44f - 22f),
+                anchorY - 18f - i * 6f,
+                scale = if (isDoubleTap) 1.0f else 0.85f
+            )
+        }
+    }
+
+    fun triggerPetRub(x: Float, anchorX: Float, anchorY: Float, text: String) {
+        idleMs = 0f
+        annoyed = false
+        if (!pettingActive) {
+            pettingActive = true
+            rubElapsedMs = 0f
+            lastRubHeartMs = -999f
+            showBubble(text, 2000f)
+        }
+        happyMs = 500f
+        lookTargetX = ((x - anchorX) / 40f).coerceIn(-0.8f, 0.8f)
+        lookTargetY = -0.35f
+        if (rubElapsedMs - lastRubHeartMs >= 260f) {
+            lastRubHeartMs = rubElapsedMs
+            spawnFloatingHeart(anchorX + (Random.nextFloat() * 38f - 19f), anchorY - 22f, scale = 0.88f)
+        }
+    }
+
+    fun endPetRub() {
+        pettingActive = false
+    }
+
+    fun triggerGreeting(anchorX: Float, anchorY: Float, text: String, nowMs: Long, minIntervalMs: Long = 180_000L): Boolean {
+        if (lastGreetingTimeMs > 0L && nowMs - lastGreetingTimeMs < minIntervalMs) return false
+        lastGreetingTimeMs = nowMs
+        idleMs = 0f
+        headBounce = 0.9f
+        earWiggle = 1.0f
+        happyMs = 950f
+        showBubble(text, 2300f)
+        spawnFloatingHeart(anchorX + 18f, anchorY - 24f, scale = 0.78f)
+        return true
+    }
+
+    private fun showBubble(text: String, durationMs: Float) {
+        happyBubbleText = text
+        happyBubbleMaxMs = durationMs
+        happyBubbleMs = durationMs
+    }
+
+    private fun spawnFloatingHeart(x: Float, y: Float, scale: Float) {
+        val stamp = stamps[stampCursor]
+        stampCursor = (stampCursor + 1) % MAX_STAMPS
+        stamp.active = true
+        stamp.x = x
+        stamp.y = y
+        stamp.vx = Random.nextFloat() * 28f - 14f
+        stamp.vy = -(48f + Random.nextFloat() * 32f)
+        stamp.ageMs = 0f
+        stamp.lifeMs = 1150f + Random.nextFloat() * 250f
+        stamp.rotationDeg = Random.nextFloat() * 24f - 12f
+        stamp.spinDegPerSec = Random.nextFloat() * 30f - 15f
+        stamp.swayPhase = Random.nextFloat() * 6.28f
+        stamp.scale = scale
+        stamp.style = PawPrintStyle.HEART
+        stamp.motion = PawPrintMotion.FLOAT_UP
     }
 
     fun step(dtMs: Float, anchorX: Float, anchorY: Float, idleBlinkEnabled: Boolean) {
@@ -211,8 +303,21 @@ class MascotState {
 
         shakePhase = if (annoyed) shakePhase + dt * 0.05f else 0f
         if (comboFadeMs > 0f) comboFadeMs = (comboFadeMs - dt).coerceAtLeast(0f)
+        if (happyMs > 0f) happyMs = (happyMs - dt).coerceAtLeast(0f)
+        if (happyBubbleMs > 0f) {
+            happyBubbleMs = (happyBubbleMs - dt).coerceAtLeast(0f)
+            if (happyBubbleMs == 0f) happyBubbleText = ""
+        }
+        if (pettingActive) {
+            rubElapsedMs += dt
+            petSwayPhase += dtSec * 8.5f
+        } else {
+            petSwayPhase = 0f
+        }
 
-        if (idleBlinkEnabled && !annoyed) {
+        if (isHappyMood && !annoyed) {
+            blinkProgress = 1.0f
+        } else if (idleBlinkEnabled && !annoyed) {
             blinkTimerMs -= dt
             if (blinkTimerMs <= 0f) {
                 blinkTimerMs = 2400f + Random.nextFloat() * 2400f

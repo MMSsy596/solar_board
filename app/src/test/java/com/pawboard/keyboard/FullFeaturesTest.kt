@@ -251,16 +251,49 @@ class FullFeaturesTest {
     }
 
     @Test
-    fun customSpritePetsNanBaoAndKinhDenAreBundledAsValidWebp() {
-        for (name in listOf("nanbao.webp", "kinhden.webp")) {
-            val f = java.io.File("src/main/assets/pets/$name")
-            assertTrue("Missing asset pets/$name", f.exists())
-            val bytes = f.readBytes()
-            assertTrue("$name is unexpectedly tiny", bytes.size > 10_000)
-            assertEquals("RIFF", String(bytes, 0, 4, Charsets.US_ASCII))
-            assertEquals("WEBP", String(bytes, 8, 4, Charsets.US_ASCII))
+    fun customPetsNanBaoAndKinhDenRoundTripAcrossAllPoses() {
+        for (species in listOf(
+            com.pawboard.keyboard.config.MascotSpecies.NANBAO,
+            com.pawboard.keyboard.config.MascotSpecies.KINH_DEN
+        )) {
+            for (pose in com.pawboard.keyboard.config.MascotPose.entries) {
+                val cfg = KeyboardConfig().copy(mascot = KeyboardConfig().mascot.copy(species = species, pose = pose))
+                val json = com.pawboard.keyboard.config.ConfigJsonCodec.encode(cfg, pretty = false)
+                val parsed = com.pawboard.keyboard.config.ConfigJsonCodec.decode(json)
+                assertTrue(parsed is com.pawboard.keyboard.config.ConfigParseResult.Success)
+                val m = (parsed as com.pawboard.keyboard.config.ConfigParseResult.Success).config.mascot
+                assertEquals(species, m.species)
+                assertEquals(pose, m.pose)
+            }
         }
-        assertTrue(com.pawboard.keyboard.config.MascotSpecies.entries.contains(com.pawboard.keyboard.config.MascotSpecies.NANBAO))
-        assertTrue(com.pawboard.keyboard.config.MascotSpecies.entries.contains(com.pawboard.keyboard.config.MascotSpecies.KINH_DEN))
+    }
+
+    @Test
+    fun petInteractionsTriggerBubbleHeartsAndReturnToIdle() {
+        val state = MascotState()
+        // Welcome greeting respects cooldown
+        assertTrue(state.triggerGreeting(300f, 40f, "Chào buổi tối!", nowMs = 100_000L))
+        assertEquals("Chào buổi tối!", state.happyBubbleText)
+        assertEquals(false, state.triggerGreeting(300f, 40f, "Lặp lại", nowMs = 110_000L))
+        assertTrue(state.triggerGreeting(300f, 40f, "Chào lại!", nowMs = 300_000L))
+
+        // Tap spawns bubble + floating hearts
+        state.triggerPetTap(300f, 40f, "NanBao đây!", isDoubleTap = false)
+        assertEquals("NanBao đây!", state.happyBubbleText)
+        assertTrue(state.isHappyMood)
+        assertTrue(state.stamps.any { it.active && it.style == PawPrintStyle.HEART })
+
+        // Rub activates petting mode and stops cleanly on endPetRub
+        state.triggerPetRub(320f, 300f, 40f, "Êm quá~")
+        assertTrue(state.pettingActive)
+        assertEquals("Êm quá~", state.happyBubbleText)
+        state.endPetRub()
+        assertEquals(false, state.pettingActive)
+
+        // Stepping long enough clears bubble and happy state cleanly
+        repeat(80) { state.step(40f, 300f, 40f, idleBlinkEnabled = false) }
+        assertEquals("", state.happyBubbleText)
+        assertEquals(0f, state.happyBubbleMs, 0.01f)
+        assertEquals(false, state.isHappyMood)
     }
 }

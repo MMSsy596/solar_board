@@ -1,8 +1,8 @@
 {
-  "versionCode": 8,
-  "versionName": "0.4.4",
+  "versionCode": 9,
+  "versionName": "0.4.5",
   "apkUrl": "https://drive.usercontent.google.com/download?id=1QMrEem5C72ElL4BZdgsxQkgrsN2SVHCn&export=download&confirm=t",
-  "sha256": "6facd07d9368b0ddbed3d7a94b29f894393afeaa19866644839ad2a4efc55daf",
-  "sizeBytes": 6789183,
-  "changelog": "Giữ phím dấu phẩy (,) mở nhanh Emoji/Sticker/GIF; vuốt Space / VI-EN / 🌐 điều khiển con trỏ mượt hơn; 36 Sticker minh họa không text-bar + 20 GIF động phát trực tiếp trong khay (lọc Tình iu / Hằng ngày); 6 kiểu dáng pet (Ngồi, Đứng, Nằm, Cuộn tròn, Ló đầu, Vươn vai); thêm 2 pet chibi NanBao & Kính Đen; sửa triệt để lấy ảnh chụp màn hình & ảnh đã copy trên Android 14–15 / HyperOS."
+  "sha256": "ee389416e5204847f6cc46e1375ac35a983d6544c41b4385427528ef1803f785",
+  "sizeBytes": 6672258,
+  "changelog": "Chuyển NanBao & Kính Đen thành chibi vector vươn tay gõ phím co giãn y như các thú cưng (hỗ trợ đầy đủ 6 dáng Ngồi/Đứng/Nằm/Cuộn tròn/Ló đầu/Vươn vai, nhẹ APK hơn); thêm tương tác trực tiếp với pet: chạm chào hỏi, chạm đúp thả chùm tim, vuốt xoa đầu híp mắt cười và tự chào theo giờ khi mở bàn phím."
 }

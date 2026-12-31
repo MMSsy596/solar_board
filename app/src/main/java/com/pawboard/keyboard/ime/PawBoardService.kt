@@ -125,6 +125,7 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         keyboardView?.applyConfig(currentConfig)
         keyboardView?.setEnterLabel(resolveEnterLabel(info))
         keyboardView?.setComposingState("", emptyList())
+        keyboardView?.post { keyboardView?.triggerWelcomeGreeting() }
         if (currentConfig.typing.captureClipboardHistory) {
             ioExecutor.execute {
                 clipboardStore.captureFromPrimaryClip(clipboardManager)
