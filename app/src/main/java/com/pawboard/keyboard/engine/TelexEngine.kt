@@ -54,11 +54,22 @@ class TelexEngine {
     fun backspace(): Boolean {
         if (buffer.isEmpty()) return false
         buffer.deleteCharAt(buffer.length - 1)
-        if (rawBuffer.isNotEmpty()) rawBuffer.deleteCharAt(rawBuffer.length - 1)
         lastWasStandaloneW = false
         if (buffer.isEmpty()) {
             rawBuffer.clear()
             bypassActive = false
+        } else {
+            // Laban Key feel: deleting a typo immediately re-enables Vietnamese diacritics
+            // as soon as the remaining word is a valid Vietnamese prefix again!
+            val current = buffer.toString()
+            val nowValid = !stopDiacriticsForNonVietnamese || isValidVietnamesePrefix(current)
+            if (nowValid) {
+                bypassActive = false
+                rawBuffer.clear()
+                rawBuffer.append(current)
+            } else if (rawBuffer.isNotEmpty()) {
+                rawBuffer.deleteCharAt(rawBuffer.length - 1)
+            }
         }
         return true
     }
@@ -85,32 +96,22 @@ class TelexEngine {
 
         if (stopDiacriticsForNonVietnamese) {
             val wasExplicitUndo = isStandaloneWUndo || isExplicitTelexUndo(current, rawChar, updated)
-            if (!wasExplicitUndo && !isValidVietnamesePrefix(updated)) {
+            if (wasExplicitUndo) {
+                // Only sync rawBuffer if it held a composed character (from backspace/restore),
+                // preserving raw doubled keys for English words like "error", "sorry", "messenger".
+                if (hasVietnameseDiacritic(rawBuffer.toString())) {
+                    rawBuffer.clear()
+                    rawBuffer.append(updated)
+                }
+            } else if (!isValidVietnamesePrefix(updated)) {
                 bypassActive = true
-                // Preserve already-applied Vietnamese accents when stretching the last letter
-                // (e.g., "cóooooo", "điiiiii", "nhéeeee", "quáaaaa", "mèoooo") instead of reverting
-                // to raw Telex ("cosoooo", "ddiiiii", ...).
-                val prevRawLower = if (rawNow.length >= 2) rawNow[rawNow.length - 2].lowercaseChar() else null
-                val isStretchedVietnamese = current.isNotEmpty() &&
-                    prevRawLower == lower &&
-                    hasVietnameseDiacritic(current) &&
-                    decompose(current.last()).first == lower
-                if (isStretchedVietnamese) {
-                    buffer.clear()
+                buffer.clear()
+                // Never silently remove already-applied Vietnamese accents/modifiers/đ!
+                // Stop adding new Telex marks and append the raw character literally.
+                if (hasVietnameseDiacritic(current)) {
                     buffer.append(current)
                     buffer.append(rawChar)
                     return buffer.toString()
-                }
-                // Preserve literal blocked trailing 'w' (e.g., "chuwaw" -> "chưaw", "quw" -> "quw")
-                // so a single Backspace restores the valid Vietnamese word before it.
-                val keepLiteralW = lower == 'w' &&
-                    updated.length == current.length + 1 &&
-                    updated.startsWith(current) &&
-                    updated.last().lowercaseChar() == 'w'
-                buffer.clear()
-                if (keepLiteralW) {
-                    buffer.append(updated)
-                    return updated
                 }
                 buffer.append(rawNow)
                 return rawNow

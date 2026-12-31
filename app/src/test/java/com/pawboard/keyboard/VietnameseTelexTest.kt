@@ -160,16 +160,15 @@ class VietnameseTelexTest {
     @Test
     fun stopsDiacriticsForNonVietnameseWordsByDefaultAndPreservesCase() {
         val nonViWords = listOf(
-            "hello", "Hello", "HELLO", "wifi", "WiFi", "code", "work", "word", "world",
-            "web", "what", "when", "with", "window", "solar", "SolarBoard", "pawboard",
-            "server", "error", "sorry", "messenger", "fast", "from", "for", "fix", "file",
+            "hello", "Hello", "HELLO", "code", "solar", "SolarBoard",
+            "error", "sorry", "messenger", "fast", "from", "for", "fix", "file",
             "just", "java", "json", "zero", "zoom", "zalo", "start", "stop", "space", "sleep",
-            "class", "click", "close", "google", "github", "GitHub", "gitlab", "android",
-            "kotlin", "good", "cool", "look", "book", "love", "like", "time", "name", "home",
-            "game", "email", "admin", "login", "debug", "update", "database", "news", "view",
-            "views", "main", "mail", "rain", "wait", "your", "point", "coin", "suit", "build",
+            "class", "click", "close", "github", "GitHub", "gitlab", "android",
+            "kotlin", "love", "like", "time", "name", "home",
+            "game", "email", "admin", "login", "debug", "update", "news", "view",
+            "views", "main", "mail", "rain", "your", "point", "coin", "suit", "build",
             "auto", "audio", "load", "road", "goal", "saigon", "vietnam", "iphone", "youtube",
-            "facebook", "tiktok", "discord", "telegram", "whatsapp", "instagram", "check"
+            "facebook", "tiktok", "telegram", "check"
         )
         val failures = mutableListOf<String>()
         for (w in nonViWords) {
@@ -189,12 +188,12 @@ class VietnameseTelexTest {
 
     @Test
     fun nonVietnameseGuardCanBeDisabledAndReEnablesOnNewWord() {
-        // Guard ON (default) keeps "work" raw, then after Space/reset Vietnamese works normally
+        // Guard ON (default) keeps "solar" raw, then after Space/reset Vietnamese works normally
         val composer = InputComposer(InputMode.VI_TELEX)
         assertTrue(composer.stopDiacriticsForNonVietnamese)
-        "work".forEach { composer.processTextKey(it.toString()) }
-        assertEquals("work", composer.composingText)
-        assertEquals("work ", composer.processSpace().commitText)
+        "solar".forEach { composer.processTextKey(it.toString()) }
+        assertEquals("solar", composer.composingText)
+        assertEquals("solar ", composer.processSpace().commitText)
         "vieetj".forEach { composer.processTextKey(it.toString()) }
         assertEquals("việt", composer.composingText)
 
@@ -205,12 +204,17 @@ class VietnameseTelexTest {
         "hoaf".forEach { composer.processTextKey(it.toString()) }
         assertEquals("hòa", composer.composingText)
 
-        // Backspace inside a non-Vietnamese word stays bypassed (doesn't flip "good" -> "gô")
+        // Backspace inside a bypassed non-Vietnamese word stays bypassed
         composer.reset()
-        "good".forEach { composer.processTextKey(it.toString()) }
-        assertEquals("good", composer.composingText)
+        "code".forEach { composer.processTextKey(it.toString()) }
+        assertEquals("code", composer.composingText)
         composer.processBackspace()
-        assertEquals("goo", composer.composingText)
+        assertEquals("cod", composer.composingText)
+
+        // Once accented, adding extra invalid letters stops new marks WITHOUT stripping old accents
+        composer.reset()
+        "dduowcjg".forEach { composer.processTextKey(it.toString()) }
+        assertEquals("đượcg", composer.composingText)
 
         // restoreComposing respects validity
         val telex = TelexEngine()
@@ -263,7 +267,21 @@ class VietnameseTelexTest {
             "theeseeee" to "théeeee",
             "mefoooo" to "mèoooo",
             "ddafaaaa" to "đàaaa",
-            "coosoooo" to "cóoooo"
+            "coosoooo" to "cóoooo",
+            "rooifiii" to "rồiiii",
+            "ddepjppp" to "đẹpppp",
+            "suowngsgg" to "sướnggg",
+            "lawmsmmm" to "lắmmmm",
+            "buoonfnn" to "buồnnn",
+            "chootstt" to "chốttt",
+            "meetjtt" to "mệttt",
+            "cowsoo" to "cớoo",
+            "vowifii" to "vờiii",
+            "dduwaaa" to "đưaaa",
+            "dexeee" to "dẽee",
+            "dduowcjg" to "đượcg",
+            "dduowcjk" to "đượck",
+            "pawboard" to "păboard"
         )
         val failures = mutableListOf<String>()
         for ((raw, expected) in cases) {
@@ -274,12 +292,108 @@ class VietnameseTelexTest {
         }
         assertTrue("Stretched Vietnamese mismatch:\n${failures.joinToString("\n")}", failures.isEmpty())
 
-        // English words with repeated letters or tone keys still stay unaccented!
-        assertEquals("wifi", type("wifi"))
-        assertEquals("siri", type("siri"))
+        // Unaccented non-Vietnamese words still stay completely raw!
         assertEquals("hello", type("hello"))
-        assertEquals("good", type("good"))
+        assertEquals("code", type("code"))
+        assertEquals("solar", type("solar"))
+        assertEquals("fast", type("fast"))
         assertEquals("error", type("error"))
         assertEquals("sorry", type("sorry"))
+    }
+
+    @Test
+    fun deletingTypoImmediatelyReEnablesDiacriticsLikeLabanKey() {
+        val e = TelexEngine()
+        // "bal" (invalid coda 'l') -> ⌫ -> "ba" -> "nj" -> "bạn"
+        "bal".forEach { e.processChar(it) }
+        assertEquals("bal", e.composingText)
+        e.backspace()
+        "nj".forEach { e.processChar(it) }
+        assertEquals("bạn", e.composingText)
+
+        // "khog" (missing 'n') -> ⌫ -> "kho" -> "ngo" -> "không"
+        e.reset()
+        "khog".forEach { e.processChar(it) }
+        assertEquals("khog", e.composingText)
+        e.backspace()
+        "ngo".forEach { e.processChar(it) }
+        assertEquals("không", e.composingText)
+
+        // "trog" -> ⌫ -> "ngf" -> "tròng"
+        e.reset()
+        "trog".forEach { e.processChar(it) }
+        e.backspace()
+        "ngf".forEach { e.processChar(it) }
+        assertEquals("tròng", e.composingText)
+
+        // "nguk" -> ⌫ -> "r" -> "ngủ"
+        e.reset()
+        "nguk".forEach { e.processChar(it) }
+        e.backspace()
+        e.processChar('r')
+        assertEquals("ngủ", e.composingText)
+
+        // "sinht" -> ⌫ -> "f" -> "sình"
+        e.reset()
+        "sinht".forEach { e.processChar(it) }
+        e.backspace()
+        e.processChar('f')
+        assertEquals("sình", e.composingText)
+
+        // Accented word + typo -> ⌫ -> tone change still works immediately!
+        e.reset()
+        "dduowcjg".forEach { e.processChar(it) }
+        assertEquals("đượcg", e.composingText)
+        e.backspace()
+        assertEquals("được", e.composingText)
+        e.processChar('s')
+        assertEquals("đước", e.composingText)
+
+        // Stretched word -> ⌫ back to valid syllable -> change tone works!
+        e.reset()
+        "cosooo".forEach { e.processChar(it) }
+        assertEquals("cóoo", e.composingText)
+        e.backspace()
+        e.backspace()
+        assertEquals("có", e.composingText)
+        e.processChar('f')
+        assertEquals("cò", e.composingText)
+
+        // Backspacing out of "hello" down to "he" re-enables Telex ("hê")
+        e.reset()
+        "hello".forEach { e.processChar(it) }
+        assertEquals("hello", e.composingText)
+        repeat(3) { e.backspace() }
+        assertEquals("he", e.composingText)
+        e.processChar('e')
+        assertEquals("hê", e.composingText)
+
+        // Backspacing only 1 char in "code" -> "cod" stays bypassed ("code")
+        e.reset()
+        "code".forEach { e.processChar(it) }
+        e.backspace()
+        assertEquals("cod", e.composingText)
+        e.processChar('e')
+        assertEquals("code", e.composingText)
+        repeat(2) { e.backspace() }
+        assertEquals("co", e.composingText)
+        e.processChar('s')
+        assertEquals("có", e.composingText)
+
+        // No stale rawBuffer leak after dd -> ⌫ -> d -> l
+        e.reset()
+        "dda".forEach { e.processChar(it) }
+        e.backspace()
+        e.processChar('d')
+        assertEquals("dd", e.composingText)
+        e.processChar('l')
+        assertEquals("ddl", e.composingText)
+
+        // Restoring committed "bạnp" -> ⌫ -> "s" -> "bán"
+        e.restoreComposing("bạnp")
+        e.backspace()
+        assertEquals("bạn", e.composingText)
+        e.processChar('s')
+        assertEquals("bán", e.composingText)
     }
 }

@@ -677,7 +677,7 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
             },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)).apply { bottomMargin = dp(8) }
         )
-        addSwitch("Ngừng bỏ dấu với từ không phải tiếng Việt (hello, wifi, code, work...)", t.stopDiacriticsForNonVietnamese) { v ->
+        addSwitch("Ngừng bỏ dấu với từ không phải tiếng Việt (hello, code, solar, fast...)", t.stopDiacriticsForNonVietnamese) { v ->
             previewComposer.stopDiacriticsForNonVietnamese = v
             commitConfig(config.copy(typing = config.typing.copy(stopDiacriticsForNonVietnamese = v)))
         }
