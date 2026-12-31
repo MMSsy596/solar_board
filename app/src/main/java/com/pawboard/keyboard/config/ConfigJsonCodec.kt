@@ -103,7 +103,8 @@ object ConfigJsonCodec {
         "showUtilityRow" to Value.Bool(l.showUtilityRow),
         "showKeyPopup" to Value.Bool(l.showKeyPopup),
         "showLanguageKey" to Value.Bool(l.showLanguageKey),
-        "bottomRowScale" to num(l.bottomRowScale)
+        "bottomRowScale" to num(l.bottomRowScale),
+        "oneHandedMode" to Value.Str(l.oneHandedMode.name)
     ))
 
     private fun encodeMascot(m: MascotConfig): Value.Obj = Value.Obj(linkedMapOf(
@@ -145,7 +146,8 @@ object ConfigJsonCodec {
         "spacebarCursorSwipe" to Value.Bool(t.spacebarCursorSwipe),
         "doubleSpacePeriod" to Value.Bool(t.doubleSpacePeriod),
         "captureClipboardHistory" to Value.Bool(t.captureClipboardHistory),
-        "modernTonePlacement" to Value.Bool(t.modernTonePlacement)
+        "modernTonePlacement" to Value.Bool(t.modernTonePlacement),
+        "glideTypingEnabled" to Value.Bool(t.glideTypingEnabled)
     ))
 
     private fun decodeColors(node: Value?, d: ThemeColors, warnings: MutableList<String>): ThemeColors {
@@ -192,7 +194,8 @@ object ConfigJsonCodec {
             showUtilityRow = obj.readBool("showUtilityRow", d.showUtilityRow, warnings),
             showKeyPopup = obj.readBool("showKeyPopup", d.showKeyPopup, warnings),
             showLanguageKey = obj.readBool("showLanguageKey", d.showLanguageKey, warnings),
-            bottomRowScale = obj.readFloat("bottomRowScale", d.bottomRowScale, warnings)
+            bottomRowScale = obj.readFloat("bottomRowScale", d.bottomRowScale, warnings),
+            oneHandedMode = obj.readEnum("oneHandedMode", d.oneHandedMode, warnings)
         )
     }
 
@@ -249,7 +252,8 @@ object ConfigJsonCodec {
             spacebarCursorSwipe = obj.readBool("spacebarCursorSwipe", d.spacebarCursorSwipe, warnings),
             doubleSpacePeriod = obj.readBool("doubleSpacePeriod", d.doubleSpacePeriod, warnings),
             captureClipboardHistory = obj.readBool("captureClipboardHistory", d.captureClipboardHistory, warnings),
-            modernTonePlacement = obj.readBool("modernTonePlacement", d.modernTonePlacement, warnings)
+            modernTonePlacement = obj.readBool("modernTonePlacement", d.modernTonePlacement, warnings),
+            glideTypingEnabled = obj.readBool("glideTypingEnabled", d.glideTypingEnabled, warnings)
         )
     }
 

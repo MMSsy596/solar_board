@@ -17,6 +17,12 @@ class PinyinEngine {
         val consumedLen: Int
     )
 
+    data class ExternalEntry(
+        val full: String,
+        val jianpin: String,
+        val hanzi: String
+    )
+
     val composingText: String
         get() = buffer.toString()
 
@@ -85,8 +91,12 @@ class PinyinEngine {
         // 1. Exact full Pinyin phrase match (e.g., "nihao" -> "你好")
         PHRASE_DICT[clean]?.forEach { add(it, raw.length) }
 
+        // 1b. External CC-CEDICT full Pinyin exact matches (12,500+ ranked words!)
+        extFullMap[clean]?.take(6)?.forEach { add(it, raw.length) }
+
         // 2. Exact Jianpin / abbreviated Pinyin phrase match (e.g., "nh" -> "你好", "xx" -> "谢谢")
         JIANPIN_DICT[clean]?.forEach { add(it, raw.length) }
+        extJianpinMap[clean]?.take(6)?.forEach { add(it, raw.length) }
 
         // 3. Exact single syllable match (e.g., "ni" -> "你")
         SYLLABLE_DICT[clean]?.forEach { add(it, raw.length) }
@@ -143,7 +153,14 @@ class PinyinEngine {
             }
         }
 
-        // 8. Prefix matches for single syllables
+        // 8. Prefix matches for single syllables & external CC-CEDICT words
+        if (ranked.size < 14) {
+            extFullMap.entries
+                .asSequence()
+                .filter { it.key.startsWith(clean) && it.key != clean }
+                .take(4)
+                .forEach { entry -> entry.value.firstOrNull()?.let { add(it, raw.length) } }
+        }
         if (ranked.size < 14) {
             SYLLABLE_DICT.entries
                 .filter { it.key.startsWith(clean) && it.key != clean }
@@ -227,6 +244,28 @@ class PinyinEngine {
     )
 
     companion object {
+        @Volatile
+        private var extFullMap: Map<String, List<String>> = emptyMap()
+        @Volatile
+        private var extJianpinMap: Map<String, List<String>> = emptyMap()
+
+        fun installExternalDict(entries: List<ExternalEntry>) {
+            val full = LinkedHashMap<String, MutableList<String>>(entries.size)
+            val jp = LinkedHashMap<String, MutableList<String>>(entries.size / 2)
+            for (e in entries) {
+                val fList = full.getOrPut(e.full) { mutableListOf() }
+                if (fList.size < 8 && !fList.contains(e.hanzi)) fList.add(e.hanzi)
+                if (e.jianpin.length >= 2) {
+                    val jList = jp.getOrPut(e.jianpin) { mutableListOf() }
+                    if (jList.size < 8 && !jList.contains(e.hanzi)) jList.add(e.hanzi)
+                }
+            }
+            extFullMap = full
+            extJianpinMap = jp
+        }
+
+        fun externalDictSize(): Int = extFullMap.values.sumOf { it.size }
+
         private fun p(syllables: String, vararg hanzi: String): PhraseEntry {
             val parts = syllables.split(' ')
             val full = parts.joinToString("")

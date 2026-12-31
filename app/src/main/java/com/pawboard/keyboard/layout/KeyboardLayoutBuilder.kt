@@ -3,6 +3,7 @@ package com.pawboard.keyboard.layout
 import com.pawboard.keyboard.config.InputMode
 import com.pawboard.keyboard.config.LayoutConfig
 import com.pawboard.keyboard.config.MascotConfig
+import com.pawboard.keyboard.config.OneHandedMode
 import kotlin.math.max
 
 object KeyboardLayoutBuilder {
@@ -28,15 +29,50 @@ object KeyboardLayoutBuilder {
         val totalHeightPx = computeTotalHeightPx(layout, density)
         val panelTopPx = 0f
 
+        // One-handed mode shrinks active typing surface to 78% width, docked left or right
+        val activeLeftPx: Float
+        val activeRightPx: Float
+        val gutterBounds: RectBounds?
+        val swapBounds: RectBounds?
+        val expandBounds: RectBounds?
+        when (layout.oneHandedMode) {
+            OneHandedMode.LEFT -> {
+                activeLeftPx = 0f
+                activeRightPx = safeWidth * 0.78f
+                gutterBounds = RectBounds(activeRightPx, panelTopPx, safeWidth, totalHeightPx)
+            }
+            OneHandedMode.RIGHT -> {
+                activeLeftPx = safeWidth * 0.22f
+                activeRightPx = safeWidth
+                gutterBounds = RectBounds(0f, panelTopPx, activeLeftPx, totalHeightPx)
+            }
+            OneHandedMode.OFF -> {
+                activeLeftPx = 0f
+                activeRightPx = safeWidth
+                gutterBounds = null
+            }
+        }
+        val activeWidth = max(80f, activeRightPx - activeLeftPx)
+        if (gutterBounds != null) {
+            val gCx = gutterBounds.centerX
+            val btnR = minOf(gutterBounds.width * 0.34f, 22f * density)
+            val midY = totalHeightPx * 0.44f
+            swapBounds = RectBounds(gCx - btnR, midY - btnR * 2.4f, gCx + btnR, midY - btnR * 0.4f)
+            expandBounds = RectBounds(gCx - btnR, midY + btnR * 0.4f, gCx + btnR, midY + btnR * 2.4f)
+        } else {
+            swapBounds = null
+            expandBounds = null
+        }
+
         val toolbarHeightPx = if (layout.showToolbar) layout.toolbarHeightDp * density else 0f
         val toolbarBounds = if (layout.showToolbar) {
-            RectBounds(0f, panelTopPx, safeWidth, panelTopPx + toolbarHeightPx)
+            RectBounds(activeLeftPx, panelTopPx, activeRightPx, panelTopPx + toolbarHeightPx)
         } else {
             null
         }
 
-        val hPad = layout.horizontalPaddingDp * density
-        val gapX = layout.keyGapXDp * density
+        val hPad = layout.horizontalPaddingDp * density * (if (layout.oneHandedMode == OneHandedMode.OFF) 1f else 0.55f)
+        val gapX = layout.keyGapXDp * density * (if (layout.oneHandedMode == OneHandedMode.OFF) 1f else 0.78f)
         val gapY = layout.keyGapYDp * density
         val bottomPadPx = layout.bottomPaddingDp * density
         val utilityHeightPx = if (layout.showUtilityRow) 40f * density else 0f
@@ -67,9 +103,9 @@ object KeyboardLayoutBuilder {
             val rowHeight = usableRowsHeight * (rowWeights[rowIndex] / rowWeightSum)
             val totalWeight = row.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(1f)
             val visibleCount = row.count { !it.isSpacer }
-            val usableRowWidth = max(40f, safeWidth - hPad * 2f - gapX * max(0, visibleCount - 1))
+            val usableRowWidth = max(40f, activeWidth - hPad * 2f - gapX * max(0, visibleCount - 1))
 
-            var curX = hPad
+            var curX = activeLeftPx + hPad
             val nonSpacerIndices = row.indices.filter { !row[it].isSpacer }
             val lastVisibleIdx = nonSpacerIndices.lastOrNull() ?: -1
 
@@ -78,7 +114,7 @@ object KeyboardLayoutBuilder {
                 if (spec.isSpacer) {
                     curX += rawWidth
                 } else {
-                    val right = if (idx == lastVisibleIdx) safeWidth - hPad else curX + rawWidth
+                    val right = if (idx == lastVisibleIdx) activeRightPx - hPad else curX + rawWidth
                     keyRects.add(
                         KeyRect(
                             spec = spec,
@@ -98,23 +134,24 @@ object KeyboardLayoutBuilder {
             keyRects.add(
                 KeyRect(
                     spec = KeySpec("globe", "🌐", type = KeyType.GLOBE, weight = 1f, isModifier = false),
-                    bounds = RectBounds(hPad + 4f * density, utilTop, hPad + 4f * density + utilSize, utilTop + utilSize)
+                    bounds = RectBounds(activeLeftPx + hPad + 4f * density, utilTop, activeLeftPx + hPad + 4f * density + utilSize, utilTop + utilSize)
                 )
             )
             keyRects.add(
                 KeyRect(
                     spec = KeySpec("studio", "⚙", type = KeyType.VOICE_OR_STUDIO, weight = 1f, isModifier = false),
                     bounds = RectBounds(
-                        safeWidth - hPad - 4f * density - utilSize,
+                        activeRightPx - hPad - 4f * density - utilSize,
                         utilTop,
-                        safeWidth - hPad - 4f * density,
+                        activeRightPx - hPad - 4f * density,
                         utilTop + utilSize
                     )
                 )
             )
         }
 
-        val mascotAnchorX = (safeWidth * mascot.positionRatio).coerceIn(28f * density, safeWidth - 28f * density)
+        val mascotAnchorX = (activeLeftPx + activeWidth * mascot.positionRatio)
+            .coerceIn(activeLeftPx + 26f * density, activeRightPx - 26f * density)
         val mascotAnchorY = if (toolbarBounds != null) {
             toolbarBounds.bottom - 2f * density
         } else {
@@ -123,30 +160,41 @@ object KeyboardLayoutBuilder {
 
         // Dynamically distribute toolbar icons around the mascot gap so ZERO icons ever hide behind the pet!
         val toolbarButtons = if (toolbarBounds != null) {
-            val actions = listOf(
-                ToolbarAction.THEMES,
-                ToolbarAction.MASCOTS,
-                ToolbarAction.CLIPBOARD,
-                ToolbarAction.MEDIA,
-                ToolbarAction.NUMBERS_TOGGLE,
-                ToolbarAction.LAYOUT_QUICK,
-                ToolbarAction.OPEN_STUDIO
-            )
-            val padX = 8f * density
+            val actions = if (layout.oneHandedMode == OneHandedMode.OFF) {
+                listOf(
+                    ToolbarAction.THEMES,
+                    ToolbarAction.MASCOTS,
+                    ToolbarAction.CLIPBOARD,
+                    ToolbarAction.MEDIA,
+                    ToolbarAction.TRANSLATE,
+                    ToolbarAction.VOICE,
+                    ToolbarAction.LAYOUT_QUICK,
+                    ToolbarAction.OPEN_STUDIO
+                )
+            } else {
+                listOf(
+                    ToolbarAction.CLIPBOARD,
+                    ToolbarAction.MEDIA,
+                    ToolbarAction.TRANSLATE,
+                    ToolbarAction.VOICE,
+                    ToolbarAction.LAYOUT_QUICK
+                )
+            }
+            val padX = 6f * density
             if (!mascot.enabled) {
-                val btnW = (safeWidth - padX * 2f) / actions.size
+                val btnW = (activeWidth - padX * 2f) / actions.size
                 actions.mapIndexed { i, action ->
-                    val left = padX + i * btnW
+                    val left = activeLeftPx + padX + i * btnW
                     ToolbarButtonSpec(action, RectBounds(left, toolbarBounds.top, left + btnW, toolbarBounds.bottom))
                 }
             } else {
-                val gapHalf = 30f * density * mascot.scale.coerceIn(0.75f, 1.35f)
-                val leftZoneW = (mascotAnchorX - gapHalf - padX).coerceAtLeast(0f)
-                val rightZoneStart = (mascotAnchorX + gapHalf).coerceAtMost(safeWidth - padX)
-                val rightZoneW = (safeWidth - padX - rightZoneStart).coerceAtLeast(0f)
+                val gapHalf = 28f * density * mascot.scale.coerceIn(0.75f, 1.35f)
+                val leftZoneW = (mascotAnchorX - gapHalf - (activeLeftPx + padX)).coerceAtLeast(0f)
+                val rightZoneStart = (mascotAnchorX + gapHalf).coerceAtMost(activeRightPx - padX)
+                val rightZoneW = (activeRightPx - padX - rightZoneStart).coerceAtLeast(0f)
                 val totalFreeW = (leftZoneW + rightZoneW).coerceAtLeast(1f)
 
-                val minBtn = 34f * density
+                val minBtn = if (layout.oneHandedMode == OneHandedMode.OFF) 30f * density else 28f * density
                 val maxLeftCount = (leftZoneW / minBtn).toInt().coerceIn(0, actions.size)
                 val maxRightCount = (rightZoneW / minBtn).toInt().coerceIn(0, actions.size)
 
@@ -163,7 +211,7 @@ object KeyboardLayoutBuilder {
                     if (leftCount > 0 && leftZoneW > 0f) {
                         val bw = leftZoneW / leftCount
                         for (i in 0 until leftCount) {
-                            val l = padX + i * bw
+                            val l = activeLeftPx + padX + i * bw
                             add(ToolbarButtonSpec(actions[i], RectBounds(l, toolbarBounds.top, l + bw, toolbarBounds.bottom)))
                         }
                     }
@@ -191,7 +239,12 @@ object KeyboardLayoutBuilder {
             mascotAnchorX = mascotAnchorX,
             mascotAnchorY = mascotAnchorY,
             keys = keyRects,
-            toolbarButtons = toolbarButtons
+            toolbarButtons = toolbarButtons,
+            activeLeftPx = activeLeftPx,
+            activeRightPx = activeRightPx,
+            oneHandedGutterBounds = gutterBounds,
+            oneHandedSwapBounds = swapBounds,
+            oneHandedExpandBounds = expandBounds
         )
     }
 

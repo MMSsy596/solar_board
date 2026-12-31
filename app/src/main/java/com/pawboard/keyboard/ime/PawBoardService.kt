@@ -7,8 +7,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.inputmethodservice.InputMethodService
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -30,10 +34,15 @@ import com.pawboard.keyboard.data.MediaItem
 import com.pawboard.keyboard.data.MediaLibrary
 import com.pawboard.keyboard.data.ScreenshotFetchResult
 import com.pawboard.keyboard.data.TextShortcutStore
+import com.pawboard.keyboard.engine.CjkDictionaryLoader
+import com.pawboard.keyboard.engine.GlideDecoder
 import com.pawboard.keyboard.engine.InputComposer
 import com.pawboard.keyboard.engine.UserLanguageModel
 import com.pawboard.keyboard.engine.UserLanguageRepository
+import com.pawboard.keyboard.layout.KeyRect
 import com.pawboard.keyboard.layout.KeyboardPage
+import com.pawboard.keyboard.translate.InlineTranslator
+import com.pawboard.keyboard.translate.TranslateTarget
 import com.pawboard.keyboard.view.KeyboardActionListener
 import com.pawboard.keyboard.view.PawKeyboardView
 import java.io.File
@@ -57,6 +66,9 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
     private var lastKeystrokeMs = 0L
     private var editorSyncPending = true
     private var freshAfterCursorMove = false
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var isVoiceListening = false
+    private var lastTranslateHadSelection = false
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -97,6 +109,7 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
             shortcuts = shortcutStore.load()
         }
         repository.addListener(configListener)
+        CjkDictionaryLoader.ensureLoadedAsync(this)
         runCatching { clipboardManager.addPrimaryClipChangedListener(clipListener) }
     }
 
@@ -181,6 +194,7 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
             }
         }
         lmRepo.saveAsync(composer.languageModel)
+        stopVoiceInput()
         keyboardView?.setComposingState("", emptyList())
         super.onFinishInputView(finishingInput)
     }
@@ -220,6 +234,7 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
     }
 
     override fun onDestroy() {
+        stopVoiceInput()
         runCatching { clipboardManager.removePrimaryClipChangedListener(clipListener) }
         repository.removeListener(configListener)
         repository.dispose()
@@ -607,6 +622,189 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
     override fun onSendMediaItem(item: MediaItem) {
         val file = mediaLibrary.getMediaFile(item) ?: return
         sendImageViaCommitContent(file, item.mimeType, item.label)
+    }
+
+    override fun onGlideTrail(points: List<GlideDecoder.Point>, keys: List<KeyRect>) {
+        if (!currentConfig.typing.glideTypingEnabled) return
+        val matches = GlideDecoder.decode(points, keys, composer.languageModel.glideVocabulary(), limit = 5)
+        if (matches.isEmpty()) return
+        val ic = currentInputConnection ?: return
+        val top = matches.first()
+        syncComposerWithEditor(force = true)
+        composer.reset()
+        ic.beginBatchEdit()
+        ic.finishComposingText()
+        ic.commitText("$top ", 1)
+        ic.endBatchEdit()
+        composer.languageModel.learnWord(top, composer.learningEnabled)
+        freshAfterCursorMove = false
+        val suggestions = (matches.drop(1) + composer.languageModel.suggestNextWord(3)).distinct().take(6)
+        keyboardView?.setComposingState("", suggestions)
+    }
+
+    override fun onToggleVoiceInput() {
+        if (isVoiceListening) {
+            stopVoiceInput()
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            showToast("Hãy cấp quyền Micro trong SolarBoard Studio để dùng gõ giọng nói!")
+            onOpenStudio("voice")
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            showToast("Thiết bị chưa có dịch vụ nhận giọng nói.")
+            return
+        }
+        mainHandler.post {
+            runCatching {
+                stopVoiceInput()
+                val sr = SpeechRecognizer.createSpeechRecognizer(this)
+                speechRecognizer = sr
+                sr.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        isVoiceListening = true
+                        keyboardView?.setVoiceListening(true)
+                    }
+                    override fun onBeginningOfSpeech() = Unit
+                    override fun onRmsChanged(rmsdB: Float) = Unit
+                    override fun onBufferReceived(buffer: ByteArray?) = Unit
+                    override fun onEndOfSpeech() {
+                        keyboardView?.setVoiceListening(false)
+                    }
+                    override fun onError(error: Int) {
+                        val msg = when (error) {
+                            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Cần kết nối mạng để nhận giọng nói."
+                            SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Chưa nghe rõ, hãy thử nói lại."
+                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Chưa có quyền Micro."
+                            else -> "Không nhận diện được giọng nói (mã $error)."
+                        }
+                        stopVoiceInput()
+                        showToast(msg)
+                    }
+                    override fun onResults(results: Bundle?) {
+                        val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
+                        stopVoiceInput()
+                        if (text.isNotEmpty()) {
+                            val ic = currentInputConnection
+                            if (ic != null) {
+                                ic.beginBatchEdit()
+                                ic.finishComposingText()
+                                ic.commitText("$text ", 1)
+                                ic.endBatchEdit()
+                            }
+                            composer.reset()
+                            keyboardView?.setComposingState("", emptyList())
+                        }
+                    }
+                    override fun onPartialResults(partialResults: Bundle?) = Unit
+                    override fun onEvent(eventType: Int, params: Bundle?) = Unit
+                })
+                val langTag = when (composer.mode) {
+                    InputMode.VI_TELEX -> "vi-VN"
+                    InputMode.EN_QWERTY -> "en-US"
+                    InputMode.ZH_PINYIN -> "zh-CN"
+                    InputMode.JA_ROMAJI -> "ja-JP"
+                    InputMode.KO_HANGUL -> "ko-KR"
+                }
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag)
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                }
+                isVoiceListening = true
+                keyboardView?.setVoiceListening(true)
+                sr.startListening(intent)
+            }.onFailure {
+                stopVoiceInput()
+                showToast("Không mở được micro: ${it.message}")
+            }
+        }
+    }
+
+    private fun stopVoiceInput() {
+        isVoiceListening = false
+        keyboardView?.setVoiceListening(false)
+        val sr = speechRecognizer
+        speechRecognizer = null
+        if (sr != null) {
+            runCatching { sr.stopListening() }
+            runCatching { sr.cancel() }
+            runCatching { sr.destroy() }
+        }
+    }
+
+    override fun onRequestTranslate(target: TranslateTarget) {
+        val ic = currentInputConnection
+        val selected = ic?.getSelectedText(0)?.toString()?.trim().orEmpty()
+        val rawBefore = ic?.getTextBeforeCursor(200, 0)?.toString()?.trim().orEmpty()
+        val source = when {
+            selected.isNotEmpty() -> {
+                lastTranslateHadSelection = true
+                selected
+            }
+            composer.isComposing -> {
+                lastTranslateHadSelection = false
+                composer.composingText
+            }
+            rawBefore.isNotEmpty() -> {
+                lastTranslateHadSelection = false
+                rawBefore.substringAfterLast('\n').trim()
+            }
+            else -> {
+                lastTranslateHadSelection = false
+                ""
+            }
+        }
+        if (source.isEmpty()) {
+            keyboardView?.setTranslateState(
+                source = "",
+                result = "",
+                error = "Chưa có chữ để dịch. Hãy gõ hoặc chọn văn bản trước!",
+                loading = false,
+                target = target
+            )
+            return
+        }
+        keyboardView?.setTranslateState(source = source, result = "", error = "", loading = true, target = target)
+        ioExecutor.execute {
+            val res = InlineTranslator.translate(source, target)
+            mainHandler.post {
+                res.onSuccess { tr ->
+                    keyboardView?.setTranslateState(
+                        source = source,
+                        result = tr.translatedText,
+                        error = "",
+                        loading = false,
+                        target = target
+                    )
+                }.onFailure { err ->
+                    keyboardView?.setTranslateState(
+                        source = source,
+                        result = "",
+                        error = err.message ?: "Cần mạng để dịch trực tiếp.",
+                        loading = false,
+                        target = target
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onInsertTranslation(text: String) {
+        val ic = currentInputConnection ?: return
+        syncComposerWithEditor(force = true)
+        composer.reset()
+        ic.beginBatchEdit()
+        ic.finishComposingText()
+        if (lastTranslateHadSelection) {
+            ic.commitText(text, 1)
+        } else {
+            ic.commitText(" $text", 1)
+        }
+        ic.endBatchEdit()
+        lastTranslateHadSelection = false
+        keyboardView?.setComposingState("", emptyList())
     }
 
     private fun sendImageViaCommitContent(file: File, mimeType: String, description: String) {

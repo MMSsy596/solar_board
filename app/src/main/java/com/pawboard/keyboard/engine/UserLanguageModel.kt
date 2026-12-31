@@ -214,16 +214,27 @@ class UserLanguageModel(initial: UserLanguageSnapshot = UserLanguageSnapshot()) 
         val prev = lastWord ?: return emptyList()
         val scored = linkedMapOf<String, Int>()
         bigrams[prev]?.forEach { (word, count) ->
-            scored[word] = count * 12 + 10
+            scored[word] = count * 12 + 12
         }
-        SEED_BIGRAMS[prev]?.forEachIndexed { idx, word ->
-            scored[word] = (scored[word] ?: 0) + maxOf(1, 5 - idx)
+        SEED_BIGRAMS[prev]?.forEachIndexed { idx, phrase ->
+            scored[phrase] = (scored[phrase] ?: 0) + maxOf(2, 10 - idx)
         }
         return scored.entries.sortedByDescending { it.value }.take(limit).map { it.key }
     }
 
     fun wordCount(): Int = unigrams.size
     fun bigramCount(): Int = bigrams.values.sumOf { it.size }
+
+    fun glideVocabulary(): List<Pair<String, Int>> {
+        val map = LinkedHashMap<String, Int>(unigrams.size + SEED_WORDS.size)
+        unigrams.forEach { (w, c) -> map[w] = (c * 3 + 12).coerceAtMost(40) }
+        SEED_WORDS.forEachIndexed { idx, w ->
+            if (!map.containsKey(w)) {
+                map[w] = maxOf(1, 14 - idx / 35)
+            }
+        }
+        return map.entries.map { it.key to it.value }
+    }
 
     private fun normalize(raw: String): String? {
         val cleaned = raw.trim().trim { !it.isLetterOrDigit() && it != '\'' && it != '-' }
@@ -350,56 +361,56 @@ class UserLanguageModel(initial: UserLanguageSnapshot = UserLanguageSnapshot()) 
         }
 
         private val SEED_BIGRAMS = mapOf(
-            "anh" to listOf("yêu", "ơi", "đang", "cũng", "nhớ", "biết"),
-            "em" to listOf("ơi", "yêu", "đang", "có", "nhớ", "ngủ"),
-            "mình" to listOf("đang", "đã", "không", "muốn", "thấy", "cũng"),
-            "bạn" to listOf("ơi", "khỏe", "đang", "có", "muốn", "ăn"),
-            "tôi" to listOf("đang", "muốn", "không", "nghĩ", "biết"),
-            "hôm" to listOf("nay", "qua", "kia", "trước"),
-            "ngày" to listOf("mai", "nào", "mới", "vui"),
-            "cảm" to listOf("ơn"),
-            "xin" to listOf("lỗi", "chào"),
-            "ngủ" to listOf("ngon", "chưa", "sớm"),
-            "ăn" to listOf("cơm", "chưa", "gì", "sáng"),
-            "uống" to listOf("nước", "gì", "trà", "cà"),
-            "dễ" to listOf("thương", "làm", "dùng", "hiểu"),
-            "đang" to listOf("làm", "ở", "đi", "ăn", "nghĩ"),
-            "đi" to listOf("chơi", "làm", "ăn", "ngủ", "về"),
-            "về" to listOf("nhà", "rồi", "chưa", "sớm"),
-            "chưa" to listOf("có", "biết", "xong", "về", "ăn"),
-            "muốn" to listOf("đi", "ăn", "nói", "gặp", "ôm"),
-            "cũng" to listOf("được", "vui", "nhớ", "muốn", "có"),
-            "làm" to listOf("gì", "sao", "được", "xong", "việc"),
-            "không" to listOf("có", "biết", "được", "sao", "phải"),
-            "có" to listOf("thể", "gì", "không", "chuyện", "mới"),
-            "sao" to listOf("vậy", "thế", "không", "rồi", "lại"),
-            "nhớ" to listOf("em", "anh", "bạn", "nhà", "nhiều"),
-            "yêu" to listOf("em", "anh", "nhiều", "thương"),
-            "thích" to listOf("em", "anh", "lắm", "quá"),
-            "chúc" to listOf("bạn", "em", "anh", "ngủ", "mừng"),
+            "anh" to listOf("yêu em", "ơi", "đang làm gì", "cũng nhớ", "nhớ em", "biết rồi"),
+            "em" to listOf("ơi", "yêu anh", "đang làm gì", "ăn cơm chưa", "nhớ anh", "ngủ ngon"),
+            "mình" to listOf("đang", "cũng vậy", "không biết", "muốn đi", "thấy ổn", "đã về"),
+            "bạn" to listOf("ơi", "đang làm gì", "ăn cơm chưa", "khỏe không", "có rảnh không"),
+            "tôi" to listOf("đang", "muốn", "không biết", "nghĩ là"),
+            "hôm" to listOf("nay", "qua", "nay thế nào", "nay trời đẹp", "kia"),
+            "ngày" to listOf("mai", "nào", "mới vui vẻ", "hôm nay"),
+            "cảm" to listOf("ơn bạn", "ơn nhiều", "ơn nha", "thấy"),
+            "xin" to listOf("lỗi nha", "lỗi nhé", "chào bạn", "lỗi"),
+            "ngủ" to listOf("ngon nhé", "ngon nha", "chưa", "sớm đi"),
+            "ăn" to listOf("cơm chưa", "gì chưa", "sáng", "trưa", "tối"),
+            "uống" to listOf("nước đi", "trà sữa", "cà phê", "gì chưa"),
+            "dễ" to listOf("thương quá", "làm", "dùng", "hiểu"),
+            "đang" to listOf("làm gì", "ở đâu", "đi đâu", "ăn cơm", "nghĩ tới"),
+            "đi" to listOf("chơi nhé", "làm", "ăn thôi", "ngủ đi", "về nhà"),
+            "về" to listOf("nhà rồi", "chưa", "sớm nhé", "rồi nè"),
+            "chưa" to listOf("có gì", "biết nữa", "xong", "về nhà", "ăn cơm"),
+            "muốn" to listOf("đi chơi", "ăn gì", "gặp bạn", "ôm", "nói chuyện"),
+            "cũng" to listOf("được", "vui lắm", "nhớ bạn", "muốn đi", "bình thường"),
+            "làm" to listOf("gì vậy", "gì thế", "sao bây giờ", "xong chưa"),
+            "không" to listOf("có gì", "biết nữa", "được đâu", "sao đâu", "hiểu"),
+            "có" to listOf("thể", "gì không", "chuyện gì", "rảnh không"),
+            "sao" to listOf("vậy", "thế", "không trả lời", "rồi"),
+            "nhớ" to listOf("em nhiều", "anh nhiều", "bạn quá", "nhà"),
+            "yêu" to listOf("em nhiều", "anh nhiều", "lắm luôn", "thương"),
+            "thích" to listOf("lắm luôn", "quá trời", "em", "anh"),
+            "chúc" to listOf("ngủ ngon", "buổi sáng vui", "một ngày vui", "mừng sinh nhật"),
             "trà" to listOf("sữa"),
             "cà" to listOf("phê"),
             "bàn" to listOf("phím"),
-            "chụp" to listOf("màn"),
+            "chụp" to listOf("màn hình"),
             "màn" to listOf("hình"),
             "điện" to listOf("thoại"),
             "nhắn" to listOf("tin"),
-            "tiếng" to listOf("việt"),
+            "tiếng" to listOf("việt", "trung", "nhật", "hàn", "anh"),
             "cập" to listOf("nhật"),
-            "phiên" to listOf("bản"),
-            "bây" to listOf("giờ"),
-            "chào" to listOf("bạn", "anh", "chị", "em", "buổi"),
-            "tối" to listOf("nay", "qua", "vui"),
-            "sáng" to listOf("nay", "mai", "vui"),
-            "thank" to listOf("you", "so"),
-            "thanks" to listOf("for", "so", "a"),
-            "good" to listOf("morning", "night", "luck", "job"),
-            "happy" to listOf("day", "birthday", "to"),
-            "how" to listOf("are", "about", "is"),
-            "love" to listOf("you", "it", "this"),
-            "miss" to listOf("you", "so"),
-            "see" to listOf("you", "soon"),
-            "i" to listOf("am", "will", "want", "think", "love", "miss")
+            "phiên" to listOf("bản mới"),
+            "bây" to listOf("giờ", "giờ mấy giờ"),
+            "chào" to listOf("bạn", "buổi sáng", "buổi tối", "mọi người", "em", "anh"),
+            "tối" to listOf("nay", "nay vui vẻ", "qua"),
+            "sáng" to listOf("nay", "mai", "vui vẻ"),
+            "thank" to listOf("you", "you so much", "you very much"),
+            "thanks" to listOf("for asking", "a lot", "so much"),
+            "good" to listOf("morning", "night", "luck", "job", "evening"),
+            "happy" to listOf("birthday", "day", "to you"),
+            "how" to listOf("are you", "about you", "is it going"),
+            "love" to listOf("you so much", "you", "it", "this"),
+            "miss" to listOf("you so much", "you", "u"),
+            "see" to listOf("you soon", "you later", "you tomorrow"),
+            "i" to listOf("am fine", "miss you", "love you", "think so", "want to")
         )
     }
 }

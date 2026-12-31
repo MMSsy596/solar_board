@@ -25,11 +25,14 @@ import com.pawboard.keyboard.audio.KeySoundEngine
 import com.pawboard.keyboard.config.InputMode
 import com.pawboard.keyboard.config.KeyboardConfig
 import com.pawboard.keyboard.config.MascotSpecies
+import com.pawboard.keyboard.config.OneHandedMode
 import com.pawboard.keyboard.config.ThemePresets
 import com.pawboard.keyboard.data.ImageClip
 import com.pawboard.keyboard.data.MediaItem
 import com.pawboard.keyboard.data.MediaLibrary
 import com.pawboard.keyboard.data.TextClip
+import com.pawboard.keyboard.engine.GlideDecoder
+import com.pawboard.keyboard.translate.TranslateTarget
 import com.pawboard.keyboard.layout.KeyRect
 import com.pawboard.keyboard.layout.KeySpec
 import com.pawboard.keyboard.layout.KeyType
@@ -67,6 +70,10 @@ interface KeyboardActionListener {
     fun onDeleteImageClip(id: String)
     fun onRequestLatestScreenshot()
     fun onSendMediaItem(item: MediaItem)
+    fun onGlideTrail(points: List<GlideDecoder.Point>, keys: List<KeyRect>) {}
+    fun onToggleVoiceInput() {}
+    fun onRequestTranslate(target: TranslateTarget) {}
+    fun onInsertTranslation(text: String) {}
 }
 
 private enum class QuickDrawer {
@@ -75,7 +82,8 @@ private enum class QuickDrawer {
     MASCOTS,
     LAYOUT,
     CLIPBOARD,
-    MEDIA
+    MEDIA,
+    TRANSLATE
 }
 
 private enum class MediaTab(val label: String) {
@@ -132,6 +140,16 @@ class PawKeyboardView @JvmOverloads constructor(
     private var recentEmojis: List<String> = emptyList()
     private var stickers: List<MediaItem> = emptyList()
     private var gifs: List<MediaItem> = emptyList()
+    private var voiceListening: Boolean = false
+    private var translateTarget: TranslateTarget = TranslateTarget.EN
+    private var translateSourceText: String = ""
+    private var translateResultText: String = ""
+    private var translateErrorText: String = ""
+    private var translateLoading: Boolean = false
+    private val glidePoints = ArrayList<GlideDecoder.Point>(64)
+    private var glideActive: Boolean = false
+    private var glideStartedOnLetter: Boolean = false
+    private var glidePathDistPx: Float = 0f
     private var mediaFileResolver: ((MediaItem) -> File?)? = null
     private var clipImageFileResolver: ((ImageClip) -> File?)? = null
     private var mascotFileProvider: ((String?) -> File?)? = null
@@ -453,6 +471,27 @@ class PawKeyboardView @JvmOverloads constructor(
         invalidate()
     }
 
+    fun setVoiceListening(listening: Boolean) {
+        if (voiceListening == listening) return
+        voiceListening = listening
+        invalidate()
+    }
+
+    fun setTranslateState(
+        source: String = translateSourceText,
+        result: String = translateResultText,
+        error: String = translateErrorText,
+        loading: Boolean = translateLoading,
+        target: TranslateTarget = translateTarget
+    ) {
+        translateSourceText = source
+        translateResultText = result
+        translateErrorText = error
+        translateLoading = loading
+        translateTarget = target
+        if (drawer == QuickDrawer.TRANSLATE) invalidate()
+    }
+
     fun triggerWelcomeGreeting() {
         val geo = geometry ?: return
         if (!config.mascot.enabled) return
@@ -654,6 +693,19 @@ class PawKeyboardView @JvmOverloads constructor(
             drawDrawer(canvas, geo, d)
         } else {
             drawKeys(canvas, geo, d)
+            drawOneHandedGutter(canvas, geo, d)
+            drawGlideTrail(canvas, d)
+        }
+
+        // Voice listening indicator banner right over toolbar
+        if (voiceListening && geo.toolbarBounds != null && drawer == QuickDrawer.NONE) {
+            val tb = geo.toolbarBounds
+            pillPaint.color = Color.argb(235, Color.red(c.accentBg), Color.green(c.accentBg), Color.blue(c.accentBg))
+            tempRect.set(tb.left + 8f * d, tb.top + 6f * d, (geo.mascotAnchorX - 30f * d).coerceAtLeast(tb.left + 120f * d), tb.bottom - 6f * d)
+            canvas.drawRoundRect(tempRect, 14f * d, 14f * d, pillPaint)
+            boldTextPaint.color = c.accentText
+            boldTextPaint.textSize = 12.5f * d
+            canvas.drawText("🎙 Đang nghe… (chạm dừng)", tempRect.centerX(), tempRect.centerY() + 4.5f * d, boldTextPaint)
         }
 
         // Bottom chin visual gesture bar
@@ -726,6 +778,8 @@ class PawKeyboardView @JvmOverloads constructor(
                 ToolbarAction.MASCOTS -> drawer == QuickDrawer.MASCOTS
                 ToolbarAction.CLIPBOARD -> drawer == QuickDrawer.CLIPBOARD
                 ToolbarAction.MEDIA -> drawer == QuickDrawer.MEDIA
+                ToolbarAction.TRANSLATE -> drawer == QuickDrawer.TRANSLATE
+                ToolbarAction.VOICE -> voiceListening
                 ToolbarAction.LAYOUT_QUICK -> drawer == QuickDrawer.LAYOUT
                 ToolbarAction.NUMBERS_TOGGLE -> config.layout.showNumberRow
                 ToolbarAction.OPEN_STUDIO -> false
@@ -762,8 +816,22 @@ class PawKeyboardView @JvmOverloads constructor(
                 }
                 ToolbarAction.MEDIA -> {
                     boldTextPaint.color = color
-                    boldTextPaint.textSize = 11f * d
+                    boldTextPaint.textSize = 10.5f * d
                     canvas.drawText("(•ᴗ•)", cx, cy + 4f * d, boldTextPaint)
+                }
+                ToolbarAction.TRANSLATE -> {
+                    boldTextPaint.color = color
+                    boldTextPaint.textSize = 12.5f * d
+                    canvas.drawText("译", cx, cy + 4.5f * d, boldTextPaint)
+                }
+                ToolbarAction.VOICE -> {
+                    // Clean vector microphone icon
+                    tempRect.set(cx - 3.2f * d, cy - 7.2f * d, cx + 3.2f * d, cy + 1.2f * d)
+                    canvas.drawRoundRect(tempRect, 3.2f * d, 3.2f * d, iconPaint)
+                    tempRect.set(cx - 6.0f * d, cy - 3.0f * d, cx + 6.0f * d, cy + 4.4f * d)
+                    canvas.drawArc(tempRect, 0f, 180f, false, iconPaint)
+                    canvas.drawLine(cx, cy + 4.4f * d, cx, cy + 7.5f * d, iconPaint)
+                    canvas.drawLine(cx - 3.8f * d, cy + 7.5f * d, cx + 3.8f * d, cy + 7.5f * d, iconPaint)
                 }
                 ToolbarAction.NUMBERS_TOGGLE -> {
                     boldTextPaint.color = color
@@ -821,6 +889,118 @@ class PawKeyboardView @JvmOverloads constructor(
             canvas.drawText(word, chipRect.centerX(), baseline, textPaint)
             curX += w + 8f * d
         }
+    }
+
+    private fun drawOneHandedGutter(canvas: Canvas, geo: KeyboardGeometry, d: Float) {
+        val g = geo.oneHandedGutterBounds ?: return
+        val c = config.colors
+        geo.oneHandedSwapBounds?.let { b ->
+            keyPaint.color = c.modifierKeyBg
+            canvas.drawCircle(b.centerX, b.centerY, b.width * 0.5f, keyPaint)
+            boldTextPaint.color = c.modifierKeyText
+            boldTextPaint.textSize = 18f * d
+            val base = b.centerY - (boldTextPaint.descent() + boldTextPaint.ascent()) * 0.5f
+            canvas.drawText("⇄", b.centerX, base, boldTextPaint)
+        }
+        geo.oneHandedExpandBounds?.let { b ->
+            keyPaint.color = c.modifierKeyBg
+            canvas.drawCircle(b.centerX, b.centerY, b.width * 0.5f, keyPaint)
+            boldTextPaint.color = c.modifierKeyText
+            boldTextPaint.textSize = 17f * d
+            val base = b.centerY - (boldTextPaint.descent() + boldTextPaint.ascent()) * 0.5f
+            canvas.drawText("⤢", b.centerX, base, boldTextPaint)
+        }
+        // Subtle separator line between gutter and active keyboard
+        iconPaint.color = Color.argb(30, Color.red(c.keyText), Color.green(c.keyText), Color.blue(c.keyText))
+        iconPaint.strokeWidth = 1f * d
+        val lineX = if (config.layout.oneHandedMode == OneHandedMode.LEFT) g.left else g.right
+        canvas.drawLine(lineX, geo.keysAreaTopPx, lineX, geo.keysAreaBottomPx, iconPaint)
+    }
+
+    private fun drawGlideTrail(canvas: Canvas, d: Float) {
+        if (!glideActive || glidePoints.size < 2) return
+        val accent = config.colors.accentBg
+        iconPath.reset()
+        iconPath.moveTo(glidePoints[0].x, glidePoints[0].y)
+        for (i in 1 until glidePoints.size) {
+            iconPath.lineTo(glidePoints[i].x, glidePoints[i].y)
+        }
+        iconPaint.color = Color.argb(145, Color.red(accent), Color.green(accent), Color.blue(accent))
+        iconPaint.strokeWidth = 5.5f * d
+        canvas.drawPath(iconPath, iconPaint)
+        iconPaint.color = Color.argb(235, 255, 255, 255)
+        iconPaint.strokeWidth = 2.0f * d
+        canvas.drawPath(iconPath, iconPaint)
+    }
+
+    private fun drawTranslateDrawer(canvas: Canvas, geo: KeyboardGeometry, d: Float) {
+        val c = config.colors
+        val pad = 12f * d
+        var y = geo.keysAreaTopPx + 8f * d
+        val w = geo.widthPx - pad * 2f
+
+        // Row 1: target language selector chips
+        val targets = TranslateTarget.entries
+        val gap = 6f * d
+        val chipW = (w - gap * (targets.size - 1)) / targets.size
+        val chipH = 34f * d
+        targets.forEachIndexed { idx, t ->
+            val l = pad + idx * (chipW + gap)
+            val rect = RectF(l, y, l + chipW, y + chipH)
+            val selected = t == translateTarget
+            drawerHits.add(DrawerHit("tr_target:${t.name}", rect))
+            keyPaint.color = if (selected) c.accentBg else c.keyBg
+            canvas.drawRoundRect(rect, 12f * d, 12f * d, keyPaint)
+            boldTextPaint.color = if (selected) c.accentText else c.keyText
+            boldTextPaint.textSize = 13.5f * d
+            val base = rect.centerY() - (boldTextPaint.descent() + boldTextPaint.ascent()) * 0.5f
+            canvas.drawText(t.label, rect.centerX(), base, boldTextPaint)
+        }
+        y += chipH + 10f * d
+
+        // Source & result card
+        val cardH = (geo.keysAreaBottomPx - y - 48f * d).coerceAtLeast(66f * d)
+        val card = RectF(pad, y, pad + w, y + cardH)
+        keyPaint.color = c.keyBg
+        canvas.drawRoundRect(card, 14f * d, 14f * d, keyPaint)
+
+        leftTextPaint.textSize = 12f * d
+        leftTextPaint.color = Color.argb(180, Color.red(c.keyText), Color.green(c.keyText), Color.blue(c.keyText))
+        val srcLine = if (translateSourceText.isBlank()) "Chưa có chữ — hãy gõ hoặc bôi đen văn bản." else "Gốc: ${translateSourceText.take(44)}"
+        canvas.drawText(srcLine, card.left + 12f * d, card.top + 22f * d, leftTextPaint)
+
+        leftTextPaint.textSize = 14.5f * d
+        val displayResult = when {
+            translateLoading -> "Đang dịch…"
+            translateErrorText.isNotEmpty() -> translateErrorText
+            translateResultText.isNotEmpty() -> translateResultText
+            else -> "Chạm 'Dịch câu vừa gõ' để dịch nhanh."
+        }
+        leftTextPaint.color = if (translateErrorText.isNotEmpty()) 0xFFD94662.toInt() else c.keyText
+        canvas.drawText(displayResult.take(44), card.left + 12f * d, card.top + 46f * d, leftTextPaint)
+        if (displayResult.length > 44) {
+            canvas.drawText(displayResult.drop(44).take(44), card.left + 12f * d, card.top + 66f * d, leftTextPaint)
+        }
+        y += cardH + 10f * d
+
+        // Action row: Dịch lại | Chèn bản dịch
+        val btnH = 38f * d
+        val halfW = (w - gap) * 0.5f
+        val goRect = RectF(pad, y, pad + halfW, y + btnH)
+        val insRect = RectF(pad + halfW + gap, y, pad + w, y + btnH)
+        drawerHits.add(DrawerHit("tr_go", goRect))
+        keyPaint.color = c.modifierKeyBg
+        canvas.drawRoundRect(goRect, 12f * d, 12f * d, keyPaint)
+        boldTextPaint.color = c.modifierKeyText
+        boldTextPaint.textSize = 13f * d
+        canvas.drawText("Dịch câu vừa gõ", goRect.centerX(), goRect.centerY() + 4.5f * d, boldTextPaint)
+
+        val canInsert = translateResultText.isNotEmpty() && !translateLoading
+        drawerHits.add(DrawerHit("tr_insert", insRect))
+        keyPaint.color = if (canInsert) c.accentBg else c.modifierKeyBg
+        canvas.drawRoundRect(insRect, 12f * d, 12f * d, keyPaint)
+        boldTextPaint.color = if (canInsert) c.accentText else Color.argb(110, Color.red(c.modifierKeyText), Color.green(c.modifierKeyText), Color.blue(c.modifierKeyText))
+        canvas.drawText("Chèn vào ô chat", insRect.centerX(), insRect.centerY() + 4.5f * d, boldTextPaint)
     }
 
     private fun drawKeys(canvas: Canvas, geo: KeyboardGeometry, d: Float) {
@@ -942,11 +1122,16 @@ class PawKeyboardView @JvmOverloads constructor(
                     Triple("r_minus", "Bo -3", null),
                     Triple("r_plus", "Bo +3", null),
                     Triple("num_toggle", "Hàng số (1–0)", null),
-                    Triple("lang_toggle", "Phím ngôn ngữ", null)
+                    Triple("lang_toggle", "Phím ngôn ngữ", null),
+                    Triple("onehand:LEFT", "1 tay Trái", null),
+                    Triple("onehand:RIGHT", "1 tay Phải", null),
+                    Triple("onehand:OFF", "Mở rộng", null),
+                    Triple("glide_toggle", "Gõ lướt (Glide)", null)
                 )
             )
             QuickDrawer.CLIPBOARD -> drawClipboardDrawer(canvas, geo, d)
             QuickDrawer.MEDIA -> drawMediaDrawer(canvas, geo, d)
+            QuickDrawer.TRANSLATE -> drawTranslateDrawer(canvas, geo, d)
             QuickDrawer.NONE -> Unit
         }
     }
@@ -978,6 +1163,8 @@ class PawKeyboardView @JvmOverloads constructor(
                 id.startsWith("species:") -> config.mascot.species.name == id.removePrefix("species:")
                 id == "num_toggle" -> config.layout.showNumberRow
                 id == "lang_toggle" -> config.layout.showLanguageKey
+                id == "glide_toggle" -> config.typing.glideTypingEnabled
+                id.startsWith("onehand:") -> config.layout.oneHandedMode.name == id.removePrefix("onehand:")
                 else -> false
             }
             drawerHits.add(DrawerHit(id, rect))
@@ -1564,6 +1751,34 @@ class PawKeyboardView @JvmOverloads constructor(
                     return true
                 }
 
+                // Glide / Swipe typing trail when sliding across alpha letter keys!
+                if (config.typing.glideTypingEnabled &&
+                    glideStartedOnLetter &&
+                    page == KeyboardPage.ALPHA &&
+                    (config.typing.inputMode == InputMode.VI_TELEX || config.typing.inputMode == InputMode.EN_QWERTY) &&
+                    !isDeleteRepeating &&
+                    !longPressTriggered
+                ) {
+                    val lastPt = glidePoints.lastOrNull()
+                    if (lastPt != null) {
+                        val stepDist = kotlin.math.hypot(x - lastPt.x, y - lastPt.y)
+                        if (stepDist >= 4f * d) {
+                            glidePathDistPx += stepDist
+                            if (glidePoints.size < 96) {
+                                glidePoints.add(GlideDecoder.Point(x, y))
+                            }
+                            if (!glideActive && glidePathDistPx >= 42f * d) {
+                                glideActive = true
+                                handler.removeCallbacks(longPressRunnable)
+                            }
+                            if (glideActive) {
+                                invalidate()
+                                return true
+                            }
+                        }
+                    }
+                }
+
                 if (!isDeleteRepeating && !longPressTriggered) {
                     val current = pressedKeyRect
                     if (current != null) {
@@ -1661,6 +1876,32 @@ class PawKeyboardView @JvmOverloads constructor(
             return
         }
 
+        // One-handed mode gutter quick buttons (Swap left<->right, Expand full width)
+        if (drawer == QuickDrawer.NONE) {
+            geo.oneHandedSwapBounds?.let { b ->
+                if (b.contains(x, y)) {
+                    val next = if (config.layout.oneHandedMode == OneHandedMode.LEFT) OneHandedMode.RIGHT else OneHandedMode.LEFT
+                    updateLayout { it.copy(oneHandedMode = next) }
+                    playFeedback(isAccent = false)
+                    return
+                }
+            }
+            geo.oneHandedExpandBounds?.let { b ->
+                if (b.contains(x, y)) {
+                    updateLayout { it.copy(oneHandedMode = OneHandedMode.OFF) }
+                    playFeedback(isAccent = false)
+                    return
+                }
+            }
+        }
+
+        // Tap active voice listening banner to stop immediately
+        if (voiceListening && geo.toolbarBounds?.contains(x, y) == true && drawer == QuickDrawer.NONE) {
+            listener?.onToggleVoiceInput()
+            playFeedback(isAccent = false)
+            return
+        }
+
         geo.hitTestToolbar(x, y)?.let { btn ->
             handleToolbarAction(btn.id)
             playFeedback(isAccent = false)
@@ -1694,6 +1935,13 @@ class PawKeyboardView @JvmOverloads constructor(
             bsLastStepX = x
             bsSwipedWord = false
             longPressTriggered = false
+            glidePoints.clear()
+            glidePathDistPx = 0f
+            glideActive = false
+            glideStartedOnLetter = hit.spec.type == KeyType.CHAR && hit.spec.output.length == 1 && hit.spec.output[0].isLetter()
+            if (glideStartedOnLetter) {
+                glidePoints.add(GlideDecoder.Point(x, y))
+            }
             triggerMascotForKey(hit, geo)
             playFeedback(isAccent = hit.spec.isAccent)
 
@@ -1751,7 +1999,19 @@ class PawKeyboardView @JvmOverloads constructor(
         drawerDragging = false
 
         val kr = pressedKeyRect
-        if (kr != null && kr.spec.type != KeyType.BACKSPACE && !longPressTriggered) {
+        val finishedGlide = glideActive && glidePoints.size >= 3
+        val glideSnapshot = if (finishedGlide) glidePoints.toList() else emptyList()
+        glidePoints.clear()
+        glideActive = false
+        glideStartedOnLetter = false
+        glidePathDistPx = 0f
+
+        if (finishedGlide) {
+            val geo = geometry
+            if (geo != null) {
+                listener?.onGlideTrail(glideSnapshot, geo.keys)
+            }
+        } else if (kr != null && kr.spec.type != KeyType.BACKSPACE && !longPressTriggered) {
             if (!(isCursorSwipeKey(kr.spec) && spaceSwiped)) {
                 dispatchKey(kr.spec)
             }
@@ -1787,6 +2047,17 @@ class PawKeyboardView @JvmOverloads constructor(
                 drawerScrollY = 0f
                 drawer = if (drawer == QuickDrawer.MEDIA) QuickDrawer.NONE else QuickDrawer.MEDIA
                 if (drawer == QuickDrawer.MEDIA) listener?.onRequestClipboardRefresh()
+            }
+            ToolbarAction.TRANSLATE -> {
+                drawerScrollY = 0f
+                drawer = if (drawer == QuickDrawer.TRANSLATE) QuickDrawer.NONE else QuickDrawer.TRANSLATE
+                if (drawer == QuickDrawer.TRANSLATE) {
+                    listener?.onRequestTranslate(translateTarget)
+                }
+            }
+            ToolbarAction.VOICE -> {
+                drawer = QuickDrawer.NONE
+                listener?.onToggleVoiceInput()
             }
             ToolbarAction.LAYOUT_QUICK -> drawer = if (drawer == QuickDrawer.LAYOUT) QuickDrawer.NONE else QuickDrawer.LAYOUT
             ToolbarAction.NUMBERS_TOGGLE -> {
@@ -1834,6 +2105,23 @@ class PawKeyboardView @JvmOverloads constructor(
             id == "r_plus" -> updateLayout { it.copy(keyCornerRadiusDp = (it.keyCornerRadiusDp + 3f).coerceIn(0f, 32f)) }
             id == "num_toggle" -> updateLayout { it.copy(showNumberRow = !it.showNumberRow) }
             id == "lang_toggle" -> updateLayout { it.copy(showLanguageKey = !it.showLanguageKey) }
+            id == "glide_toggle" -> listener?.onConfigChanged(config.copy(typing = config.typing.copy(glideTypingEnabled = !config.typing.glideTypingEnabled)))
+            id.startsWith("onehand:") -> {
+                val mode = runCatching { OneHandedMode.valueOf(id.removePrefix("onehand:")) }.getOrNull() ?: return
+                updateLayout { it.copy(oneHandedMode = mode) }
+            }
+            id.startsWith("tr_target:") -> {
+                val t = runCatching { TranslateTarget.valueOf(id.removePrefix("tr_target:")) }.getOrNull() ?: return
+                translateTarget = t
+                listener?.onRequestTranslate(t)
+            }
+            id == "tr_go" -> listener?.onRequestTranslate(translateTarget)
+            id == "tr_insert" -> {
+                if (translateResultText.isNotEmpty()) {
+                    listener?.onInsertTranslation(translateResultText)
+                    drawer = QuickDrawer.NONE
+                }
+            }
             id == "cliptab:TEXT" -> { clipTab = ClipTab.TEXT; drawerScrollY = 0f }
             id == "cliptab:IMAGES" -> { clipTab = ClipTab.IMAGES; drawerScrollY = 0f }
             id == "clip:screenshot" -> {

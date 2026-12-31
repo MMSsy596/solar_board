@@ -132,7 +132,7 @@ class FullFeaturesTest {
                 shifted = false,
                 inputMode = InputMode.VI_TELEX
             )
-            assertEquals("Expected all 7 toolbar icons visible at pos=$pos", 7, geo.toolbarButtons.size)
+            assertEquals("Expected all 8 toolbar icons visible at pos=$pos", 8, geo.toolbarButtons.size)
             for (btn in geo.toolbarButtons) {
                 val overlaps = geo.mascotAnchorX > btn.bounds.left && geo.mascotAnchorX < btn.bounds.right
                 assertTrue("Toolbar icon ${btn.id} overlapped mascot at pos=$pos", !overlaps)

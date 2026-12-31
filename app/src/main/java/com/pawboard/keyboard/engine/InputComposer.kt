@@ -175,7 +175,9 @@ class InputComposer(
                     OutputAction(
                         commitText = step.committed,
                         composingText = step.composing,
-                        candidates = if (step.composing.isNotEmpty()) listOf(step.composing) else emptyList(),
+                        candidates = if (step.composing.isNotEmpty()) {
+                            HangulDictionary.suggestPrefix(step.composing, 6).ifEmpty { listOf(step.composing) }
+                        } else emptyList(),
                         previewLabel = step.composing
                     )
                 } else {
@@ -283,10 +285,15 @@ class InputComposer(
         englishWord.clear()
 
         if (mode == InputMode.VI_TELEX || mode == InputMode.EN_QWERTY) {
-            languageModel.learnWord(candidate, learningEnabled)
+            val parts = candidate.split(' ').filter { it.isNotEmpty() }
+            if (parts.isNotEmpty()) {
+                parts.forEach { languageModel.learnWord(it, learningEnabled) }
+            } else {
+                languageModel.learnWord(candidate, learningEnabled)
+            }
             if (sentenceBuffer.isNotEmpty()) sentenceBuffer.append(' ')
             sentenceBuffer.append(candidate)
-            val suffix = if (wasComposing) " " else " "
+            val suffix = " "
             return OutputAction(
                 commitText = "$candidate$suffix",
                 candidates = nextWordSuggestions()

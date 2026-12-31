@@ -1,8 +1,8 @@
 {
-  "versionCode": 16,
-  "versionName": "0.5.6",
+  "versionCode": 17,
+  "versionName": "0.6.0",
   "apkUrl": "https://drive.usercontent.google.com/download?id=1QMrEem5C72ElL4BZdgsxQkgrsN2SVHCn&export=download&confirm=t",
-  "sha256": "9fa17bd442d1398ee3285ae44b500c04d66a8368f3f46d097165e5f462c04a82",
-  "sizeBytes": 6879239,
-  "changelog": "Bản vá lớn (4 mục): (1) Sửa triệt để lỗi mất toàn bộ chữ khi kéo con trỏ & gõ chèn (gọi finishComposingText khi rời vị trí composing, tôn trọng startOffset, đồng bộ cả ô gõ thử Studio); (2) Sửa tận gốc lỗi lặp từ cuối khi bấm Gửi (onEnter/onFinishInputView/onSpace/onEmoji/onPaste/onLanguageSwitched luôn force-sync & chỉ dùng finishComposingText tại chỗ thay vì commitText lặp chữ); (3) Nâng cấp tiếng Trung Pinyin kiểu Gboard — hỗ trợ chọn từng chữ từng phần (nh -> chọn 你 giữ lại h -> gợi ý 好/很/会), ~130 cụm đời sống, gợi ý theo chữ cái đầu, dự đoán từ kế tiếp & dấu phân âm (xi'an); (4) Bổ sung Auto-capitalize & bàn phím số chuyên dụng (NUMBER_PAD) cho ô số/SĐT; 60/60 test pass."
+  "sha256": "a2a124778e95f3d04b04a25fe9ce47824350ba3fb1698a2c2c08a3d2c4260fbd",
+  "sizeBytes": 7054192,
+  "changelog": "Bản lớn SolarBoard v0.6.0 (đủ tính năng như Gboard): (1) Gõ lướt (Glide/Swipe typing) với vệt sáng theo ngón tay cho VI & EN; (2) Gõ giọng nói (Voice typing) trực tiếp trên thanh công cụ (icon 🎙, hỗ trợ đủ 5 ngôn ngữ VI/EN/ZH/JA/KO); (3) Chế độ 1 tay (Đầy đủ | Trái | Phải) kèm nút đổi bên ⇄ & mở rộng ⤢; (4) Dịch trực tiếp (icon 译) ngay trên bàn phím qua HTTPS (dịch chọn text/câu vừa gõ & chèn 1 chạm); (5) Tích hợp từ điển ZH/JA/KO thật 28.445 mục (12.500 CC-CEDICT, 9.945 Google Mozc, 6.000 Hangul FrequencyWords) nạp nền siêu nhẹ (+175 KB nén); (6) Gợi ý cụm từ tiếp theo (next-phrase) đa từ cho Việt & Anh; 66/66 test pass."
 }

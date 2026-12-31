@@ -41,6 +41,7 @@ import com.pawboard.keyboard.config.InputMode
 import com.pawboard.keyboard.config.KeyboardConfig
 import com.pawboard.keyboard.config.MascotPose
 import com.pawboard.keyboard.config.MascotSpecies
+import com.pawboard.keyboard.config.OneHandedMode
 import com.pawboard.keyboard.config.PawPrintStyle
 import com.pawboard.keyboard.config.SaveResult
 import com.pawboard.keyboard.config.SoundPack
@@ -53,8 +54,11 @@ import com.pawboard.keyboard.data.MediaItem
 import com.pawboard.keyboard.data.MediaLibrary
 import com.pawboard.keyboard.data.ScreenshotFetchResult
 import com.pawboard.keyboard.data.TextShortcutStore
+import com.pawboard.keyboard.engine.CjkDictionaryLoader
+import com.pawboard.keyboard.engine.GlideDecoder
 import com.pawboard.keyboard.engine.InputComposer
 import com.pawboard.keyboard.engine.UserLanguageRepository
+import com.pawboard.keyboard.layout.KeyRect
 import com.pawboard.keyboard.ui.ColorPickerDialog
 import com.pawboard.keyboard.view.KeyboardActionListener
 import com.pawboard.keyboard.view.PawKeyboardView
@@ -154,6 +158,14 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
         renderControls()
     }
 
+    private val requestVoicePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        toast(
+            if (granted) "Đã cấp quyền Micro — chạm icon 🎙 trên bàn phím để gõ giọng nói!"
+            else "Chưa cấp quyền Micro."
+        )
+        renderControls()
+    }
+
     private val importJsonLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri == null) return@registerForActivityResult
         val raw = runCatching {
@@ -221,6 +233,7 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
         clipboardStore = ClipboardStore(this)
         mediaLibrary = MediaLibrary(this)
         appUpdater = AppUpdater(this)
+        CjkDictionaryLoader.ensureLoadedAsync(this)
 
         val loaded = repository.load()
         config = loaded.config
@@ -252,6 +265,12 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
         when (intent?.getStringExtra(EXTRA_OPEN_TAB)) {
             "media", "tools" -> activeTab = StudioTab.TOOLS
             "mascot" -> activeTab = StudioTab.MASCOT
+            "voice" -> {
+                activeTab = StudioTab.TYPING
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    requestVoicePermission.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }
         }
     }
 
@@ -535,6 +554,11 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
         addSwitch("Hiện hàng tiện ích đáy (🌐 / ⚙)", l.showUtilityRow) { v -> commitConfig(config.copy(layout = config.layout.copy(showUtilityRow = v))) }
         addSwitch("Hiện nút chuyển ngôn ngữ nhanh", l.showLanguageKey) { v -> commitConfig(config.copy(layout = config.layout.copy(showLanguageKey = v))) }
         addSwitch("Hiện bóng phóng to phím khi chạm", l.showKeyPopup) { v -> commitConfig(config.copy(layout = config.layout.copy(showKeyPopup = v))) }
+        addSectionTitle("Chế độ một tay")
+        addChipGroup(OneHandedMode.entries.map { it.displayName to (l.oneHandedMode == it) }) { idx ->
+            commitConfig(config.copy(layout = config.layout.copy(oneHandedMode = OneHandedMode.entries[idx])))
+            renderControls()
+        }
     }
 
     private fun renderMascotTab() {
@@ -635,6 +659,21 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
         addSwitch("Tự viết hoa đầu câu (Auto-capitalize)", t.autoCapitalize) { v ->
             commitConfig(config.copy(typing = config.typing.copy(autoCapitalize = v)))
         }
+        addSwitch("Gõ lướt (Glide / Swipe typing)", t.glideTypingEnabled) { v ->
+            commitConfig(config.copy(typing = config.typing.copy(glideTypingEnabled = v)))
+        }
+        val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        controlsContainer.addView(
+            makePillButton(
+                if (hasMic) "🎙 Quyền Micro đã bật (chạm icon mic trên bàn phím)" else "🎙 Cấp quyền Micro để gõ giọng nói",
+                if (hasMic) 0xFFEAEEF5.toInt() else 0xFFF25C78.toInt(),
+                if (hasMic) 0xFF283040.toInt() else Color.WHITE
+            ) {
+                if (!hasMic) requestVoicePermission.launch(Manifest.permission.RECORD_AUDIO)
+                else toast("Đã sẵn sàng gõ giọng nói!")
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)).apply { bottomMargin = dp(8) }
+        )
         addSwitch("Bỏ dấu kiểu mới (hoà, khoẻ, thuỷ — tắt = kiểu cũ Gboard/Laban)", t.modernTonePlacement) { v ->
             previewComposer.modernTonePlacement = v
             commitConfig(config.copy(typing = config.typing.copy(modernTonePlacement = v)))
@@ -1160,6 +1199,27 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
     }
     override fun onSendMediaItem(item: MediaItem) {
         toast("Đã chọn '${item.label}' — mở app chat (Zalo/Messenger/Telegram) để gửi trực tiếp!")
+    }
+
+    override fun onGlideTrail(points: List<GlideDecoder.Point>, keys: List<KeyRect>) {
+        if (!config.typing.glideTypingEnabled) return
+        val matches = GlideDecoder.decode(points, keys, previewComposer.languageModel.glideVocabulary(), limit = 5)
+        if (matches.isEmpty()) return
+        val top = matches.first()
+        previewComposer.reset()
+        internalPreviewEdit = true
+        try {
+            val pos = testInput.selectionStart.coerceIn(0, testInput.text.length)
+            testInput.text.insert(pos, "$top ")
+            lastComposingLen = 0
+            previewKeyboard.setComposingState("", matches.drop(1))
+        } finally {
+            internalPreviewEdit = false
+        }
+    }
+
+    override fun onToggleVoiceInput() {
+        toast("Mở bàn phím trong app chat để dùng gõ giọng nói trực tiếp!")
     }
 
     private fun applyPreviewAction(action: InputComposer.OutputAction) {

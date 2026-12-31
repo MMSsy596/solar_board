@@ -38,11 +38,28 @@ class JapaneseRomajiEngine {
         val out = linkedSetOf<String>()
         out.add(hira)
         COMMON_KANJI[hira]?.forEach { out.add(it) }
+        extKanjiMap[hira]?.forEach { out.add(it) }
         if (kata != hira) out.add(kata)
-        return out.take(10)
+        if (out.size < 8 && hira.length >= 2) {
+            extKanjiMap.entries
+                .asSequence()
+                .filter { it.key.startsWith(hira) && it.key != hira }
+                .take(4)
+                .forEach { it.value.firstOrNull()?.let { k -> out.add(k) } }
+        }
+        return out.take(12)
     }
 
     companion object {
+        @Volatile
+        private var extKanjiMap: Map<String, List<String>> = emptyMap()
+
+        fun installExternalDict(map: Map<String, List<String>>) {
+            extKanjiMap = map
+        }
+
+        fun externalDictSize(): Int = extKanjiMap.size
+
         private val ROMAJI_MAP: Map<String, String> = mapOf(
             // Vowels
             "a" to "あ", "i" to "い", "u" to "う", "e" to "え", "o" to "お",

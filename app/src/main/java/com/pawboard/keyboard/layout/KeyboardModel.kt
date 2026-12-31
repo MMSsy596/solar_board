@@ -63,6 +63,8 @@ enum class ToolbarAction {
     MASCOTS,
     CLIPBOARD,
     MEDIA,
+    TRANSLATE,
+    VOICE,
     NUMBERS_TOGGLE,
     LAYOUT_QUICK,
     OPEN_STUDIO
@@ -79,7 +81,12 @@ data class KeyboardGeometry(
     val mascotAnchorX: Float,
     val mascotAnchorY: Float,
     val keys: List<KeyRect>,
-    val toolbarButtons: List<ToolbarButtonSpec>
+    val toolbarButtons: List<ToolbarButtonSpec>,
+    val activeLeftPx: Float = 0f,
+    val activeRightPx: Float = widthPx,
+    val oneHandedGutterBounds: RectBounds? = null,
+    val oneHandedSwapBounds: RectBounds? = null,
+    val oneHandedExpandBounds: RectBounds? = null
 ) {
     fun hitTestKey(x: Float, y: Float): KeyRect? {
         // Exact hit first

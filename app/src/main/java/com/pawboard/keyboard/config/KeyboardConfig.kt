@@ -37,6 +37,12 @@ enum class PawPrintMotion(val displayName: String) {
     BURST("Bắn tung")
 }
 
+enum class OneHandedMode(val displayName: String) {
+    OFF("Đầy đủ"),
+    LEFT("Trái"),
+    RIGHT("Phải")
+}
+
 enum class InputMode(val label: String, val spaceTitle: String) {
     VI_TELEX("VI", "Tiếng Việt"),
     EN_QWERTY("EN", "English"),
@@ -96,7 +102,8 @@ data class LayoutConfig(
     val showUtilityRow: Boolean = true,
     val showKeyPopup: Boolean = true,
     val showLanguageKey: Boolean = true,
-    val bottomRowScale: Float = 1.0f
+    val bottomRowScale: Float = 1.0f,
+    val oneHandedMode: OneHandedMode = OneHandedMode.OFF
 )
 
 data class MascotConfig(
@@ -138,7 +145,8 @@ data class TypingConfig(
     val spacebarCursorSwipe: Boolean = true,
     val doubleSpacePeriod: Boolean = true,
     val captureClipboardHistory: Boolean = true,
-    val modernTonePlacement: Boolean = false
+    val modernTonePlacement: Boolean = false,
+    val glideTypingEnabled: Boolean = true
 )
 
 data class KeyboardConfig(
