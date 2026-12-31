@@ -1,8 +1,8 @@
 {
-  "versionCode": 6,
-  "versionName": "0.4.2",
+  "versionCode": 7,
+  "versionName": "0.4.3",
   "apkUrl": "https://drive.usercontent.google.com/download?id=1QMrEem5C72ElL4BZdgsxQkgrsN2SVHCn&export=download&confirm=t",
-  "sha256": "4fb070832c7ce1fcd91da7ce5a2147bf11ec111faa2bd4f89f8ee5665a3c0ff7",
-  "sizeBytes": 6357001,
-  "changelog": "Bỏ dấu tiếng Việt thông minh (tự trượt dấu hofan→hoàn, cufoiw→cười, qu/gi, dd tự do, w→ư, ww→w, uww→uw), sửa chốt 'n'→'ん' tiếng Nhật, sửa lấy ảnh chụp màn hình Android 14/15/HyperOS trong Clipboard, thêm 14 test case mới (37/37 pass)."
+  "sha256": "348bee99fbe6559178a9cfcef763f222f46e6b34978942d25583cb6a2b96d1c5",
+  "sizeBytes": 6580692,
+  "changelog": "Thêm trọn bộ 24 Sticker + 12 GIF động Tình iu & Hằng ngày (ÔM NÀO, HÔN NÈ, NHỚ EM, YÊU LẮM, NGẠI QUÁ, NGỦ NGON, CHÀO SÁNG, ĂN CƠM?, ĐI CHƠI?, NHỚ QUÁ, CỐ LÊN!, ĐƯỢC LUÔN) chạy offline siêu nhẹ!"
 }

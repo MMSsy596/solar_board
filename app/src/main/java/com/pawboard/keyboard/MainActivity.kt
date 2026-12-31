@@ -723,7 +723,7 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
         controlsContainer.addView(mediaRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(6)
         })
-        addInfoCard("Hiện có ${mediaLibrary.listStickers().size} Sticker (gồm 8 Sticker mèo PawBoard có sẵn offline) và ${mediaLibrary.listGifs().size} GIF cục bộ. Mở icon (•ᴗ•) trên bàn phím để gửi!")
+        addInfoCard("Hiện có ${mediaLibrary.listStickers().size} Sticker (gồm 24 Sticker Tình iu & Hằng ngày offline) và ${mediaLibrary.listGifs().size} GIF động (gồm 12 GIF Tình iu & Hằng ngày). Mở icon (•ᴗ•) trên bàn phím để gửi!")
     }
 
     private fun showEditUpdateUrlDialog() {

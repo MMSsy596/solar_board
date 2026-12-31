@@ -132,8 +132,8 @@ class PawKeyboardView @JvmOverloads constructor(
     private var clipImageFileResolver: ((ImageClip) -> File?)? = null
     private var mascotFileProvider: ((String?) -> File?)? = null
 
-    // Tiny thumbnail bitmap cache (max 24 bitmaps) so Sticker/GIF/Screenshot scrolling is buttery smooth
-    private val thumbCache = LinkedHashMap<String, Bitmap>(24, 0.75f, true)
+    // Tiny thumbnail bitmap cache (max 36 bitmaps) so 24 Stickers + 12 GIFs stay buttery smooth
+    private val thumbCache = LinkedHashMap<String, Bitmap>(36, 0.75f, true)
 
     private var geometry: KeyboardGeometry? = null
     private var pressedKeyId: String? = null
@@ -437,7 +437,7 @@ class PawKeyboardView @JvmOverloads constructor(
                 }
             )
         }.getOrNull() ?: return null
-        if (thumbCache.size >= 24) {
+        if (thumbCache.size >= 36) {
             val eldest = thumbCache.entries.firstOrNull()
             if (eldest != null) {
                 eldest.value.recycle()
