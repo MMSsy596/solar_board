@@ -248,4 +248,38 @@ class VietnameseTelexTest {
         val decoded = ConfigJsonCodec.decode(encoded) as ConfigParseResult.Success
         assertFalse(decoded.config.typing.stopDiacriticsForNonVietnamese)
     }
+
+    @Test
+    fun stretchedVietnameseWordsPreserveExistingDiacritics() {
+        val cases = listOf(
+            "cosooooo" to "cóoooo",
+            "cosoooooo" to "cóooooo",
+            "COSOOOO" to "CÓOOO",
+            "ddiiiii" to "điiiii",
+            "nheseeeee" to "nhéeeee",
+            "quasaaaa" to "quáaaa",
+            "hafaaaa" to "hàaaa",
+            "ddaxaaaa" to "đãaaa",
+            "theeseeee" to "théeeee",
+            "mefoooo" to "mèoooo",
+            "ddafaaaa" to "đàaaa",
+            "coosoooo" to "cóoooo"
+        )
+        val failures = mutableListOf<String>()
+        for ((raw, expected) in cases) {
+            val actual = type(raw)
+            if (actual != expected) {
+                failures.add("'$raw': expected='$expected' actual='$actual'")
+            }
+        }
+        assertTrue("Stretched Vietnamese mismatch:\n${failures.joinToString("\n")}", failures.isEmpty())
+
+        // English words with repeated letters or tone keys still stay unaccented!
+        assertEquals("wifi", type("wifi"))
+        assertEquals("siri", type("siri"))
+        assertEquals("hello", type("hello"))
+        assertEquals("good", type("good"))
+        assertEquals("error", type("error"))
+        assertEquals("sorry", type("sorry"))
+    }
 }

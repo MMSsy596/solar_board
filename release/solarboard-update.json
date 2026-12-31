@@ -1,8 +1,8 @@
 {
-  "versionCode": 18,
-  "versionName": "0.6.1",
+  "versionCode": 19,
+  "versionName": "0.6.2",
   "apkUrl": "https://drive.usercontent.google.com/download?id=1QMrEem5C72ElL4BZdgsxQkgrsN2SVHCn&export=download&confirm=t",
-  "sha256": "575f8612037a4fb6997705d0f29abddccdf40793c802b46faeb0a504eca1f9e9",
-  "sizeBytes": 7064292,
-  "changelog": "SolarBoard v0.6.1: (1) Thêm tùy chọn 'Ngừng bỏ dấu với từ không phải tiếng Việt' (mặc định BẬT trong Ngôn ngữ & Âm): tự khôi phục đúng chữ gốc cho từ tiếng Anh/từ kỹ thuật (hello, wifi, code, work, solar, fast, SolarBoard, GitHub...) mà vẫn giữ nguyên các phím hủy dấu tiếng Việt; (2) Thêm nút Undo (↶) kiểu Gboard trên thanh công cụ (cả bản đầy đủ & 1 tay) và mép trái thanh gợi ý khi đang gõ — hoàn tác Space/viết tắt/chấm đúp/⌫ gộp/vuốt xóa từ/chọn gợi ý/emoji/paste/Glide/giọng nói/dịch, có kiểm tra an toàn con trỏ và không lưu ở ô mật khẩu; 73/73 unit test pass."
+  "sha256": "cffcf60bc5bcb024c37fb8fb05c1141397022d90ce1b207b1d09e63067616495",
+  "sizeBytes": 7064836,
+  "changelog": "SolarBoard v0.6.2: Sửa bộ gõ Telex để không làm mất dấu cũ khi gõ kéo dài từ tiếng Việt (ví dụ: cosooooo → cóoooo, ddiiiii → điiiii, nheseeeee → nhéeeee, quasaaaa → quáaaa, mefoooo → mèoooo, COSOOOO → CÓOOO) trong khi vẫn giữ nguyên không bỏ dấu cho các từ tiếng Anh (wifi, siri, hello, good, error, sorry...); 74/74 unit test pass."
 }

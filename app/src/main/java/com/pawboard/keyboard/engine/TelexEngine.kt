@@ -87,6 +87,20 @@ class TelexEngine {
             val wasExplicitUndo = isStandaloneWUndo || isExplicitTelexUndo(current, rawChar, updated)
             if (!wasExplicitUndo && !isValidVietnamesePrefix(updated)) {
                 bypassActive = true
+                // Preserve already-applied Vietnamese accents when stretching the last letter
+                // (e.g., "cóooooo", "điiiiii", "nhéeeee", "quáaaaa", "mèoooo") instead of reverting
+                // to raw Telex ("cosoooo", "ddiiiii", ...).
+                val prevRawLower = if (rawNow.length >= 2) rawNow[rawNow.length - 2].lowercaseChar() else null
+                val isStretchedVietnamese = current.isNotEmpty() &&
+                    prevRawLower == lower &&
+                    hasVietnameseDiacritic(current) &&
+                    decompose(current.last()).first == lower
+                if (isStretchedVietnamese) {
+                    buffer.clear()
+                    buffer.append(current)
+                    buffer.append(rawChar)
+                    return buffer.toString()
+                }
                 // Preserve literal blocked trailing 'w' (e.g., "chuwaw" -> "chưaw", "quw" -> "quw")
                 // so a single Backspace restores the valid Vietnamese word before it.
                 val keepLiteralW = lower == 'w' &&
@@ -208,6 +222,18 @@ class TelexEngine {
             val coda = rhyme.substring(vowelEnd)
             if (coda !in VALID_CODA_SET) return false
             return vowels in OPEN_OR_CLOSED_VOWELS || (coda.isEmpty() && vowels in OPEN_ONLY_VOWELS)
+        }
+
+        private fun hasVietnameseDiacritic(word: String): Boolean {
+            for (ch in word) {
+                val lower = ch.lowercaseChar()
+                if (lower == 'đ') return true
+                val info = CHAR_TO_BASE_AND_TONE[lower]
+                if (info != null && (info.second != 0 || info.first in CIRCUMFLEX_OR_BREVE)) {
+                    return true
+                }
+            }
+            return false
         }
 
         private fun stripTonesLower(word: String): String {
