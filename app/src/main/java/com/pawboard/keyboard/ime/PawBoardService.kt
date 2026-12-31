@@ -63,6 +63,7 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         }
         composer.learningEnabled = updated.typing.learnUserStyle && !isSensitiveField
         composer.autoExpandShortcuts = updated.typing.autoExpandShortcuts
+        composer.modernTonePlacement = updated.typing.modernTonePlacement
         keyboardView?.applyConfig(updated)
     }
 
@@ -87,6 +88,7 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         composer = InputComposer(currentConfig.typing.inputMode, lmRepo.load()).apply {
             learningEnabled = currentConfig.typing.learnUserStyle
             autoExpandShortcuts = currentConfig.typing.autoExpandShortcuts
+            modernTonePlacement = currentConfig.typing.modernTonePlacement
             shortcuts = shortcutStore.load()
         }
         repository.addListener(configListener)
@@ -114,6 +116,7 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         isSensitiveField = info != null && UserLanguageModel.isSensitiveInputType(info.inputType)
         composer.learningEnabled = currentConfig.typing.learnUserStyle && !isSensitiveField
         composer.autoExpandShortcuts = currentConfig.typing.autoExpandShortcuts
+        composer.modernTonePlacement = currentConfig.typing.modernTonePlacement
         composer.shortcuts = shortcutStore.load()
         if (!restarting) {
             composer.reset()
@@ -240,10 +243,25 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
             val selected = ic.getSelectedText(0)
             if (!selected.isNullOrEmpty()) {
                 ic.commitText("", 1)
+                keyboardView?.setComposingState("", emptyList())
             } else {
-                ic.deleteSurroundingText(1, 0)
+                val beforeDelete = ic.getTextBeforeCursor(33, 0)?.toString().orEmpty()
+                val afterDeleteExpected = if (beforeDelete.isNotEmpty()) beforeDelete.dropLast(1) else ""
+                val recomposeCandidate = if (!isRepeat && !isSensitiveField && composer.mode == InputMode.VI_TELEX) {
+                    extractTrailingComposingWord(afterDeleteExpected)
+                } else ""
+                if (recomposeCandidate.isNotEmpty() && beforeDelete.isNotEmpty()) {
+                    ic.beginBatchEdit()
+                    ic.deleteSurroundingText(1 + recomposeCandidate.length, 0)
+                    val restored = composer.restoreComposingWord(recomposeCandidate)
+                    ic.setComposingText(restored.composingText, 1)
+                    ic.endBatchEdit()
+                    keyboardView?.setComposingState(restored.previewLabel.ifEmpty { restored.composingText }, restored.candidates)
+                } else {
+                    ic.deleteSurroundingText(1, 0)
+                    keyboardView?.setComposingState("", emptyList())
+                }
             }
-            keyboardView?.setComposingState("", emptyList())
         } else {
             applyOutputAction(action, wasComposing)
         }
@@ -438,7 +456,7 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
             }
             if (!clipboardStore.hasImageAccessPermission()) {
                 pushClipboardAndMediaToView()
-                showToast("Hãy cấp quyền Ảnh trong PawBoard Studio → Tiện ích.")
+                showToast("Hãy cấp quyền Ảnh trong SolarBoard Studio → Tiện ích.")
                 mainHandler.post { onOpenStudio("tools") }
                 return@execute
             }
@@ -595,6 +613,12 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
                 pos = next.coerceIn(0, text.length)
             }
             return pos
+        }
+
+        fun extractTrailingComposingWord(textBeforeCursor: String?): String {
+            if (textBeforeCursor.isNullOrEmpty()) return ""
+            val word = textBeforeCursor.takeLastWhile { it.isLetter() }
+            return if (word.length in 1..18) word else ""
         }
     }
 }

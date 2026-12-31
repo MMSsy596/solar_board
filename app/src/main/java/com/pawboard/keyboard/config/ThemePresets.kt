@@ -514,7 +514,50 @@ object ThemePresets {
         )
     )
 
+    val solarGlow = ThemePreset(
+        id = "solar_glow",
+        name = "Solar Glow",
+        description = "Xanh trời mây dịu, nút Gửi cam nắng ấm & bé mặt trời Solar",
+        colors = ThemeColors(
+            keyboardBg = 0xFFDEF0FC.toInt(),
+            toolbarBg = 0xFFEBF6FE.toInt(),
+            keyBg = 0xFFFFFFFF.toInt(),
+            keyPressedBg = 0xFFCBE6F9.toInt(),
+            keyText = 0xFF423125.toInt(),
+            modifierKeyBg = 0xFFBEE0F6.toInt(),
+            modifierKeyPressedBg = 0xFFA5D1EE.toInt(),
+            modifierKeyText = 0xFF3A2D24.toInt(),
+            accentBg = 0xFFF59B38.toInt(),
+            accentPressedBg = 0xFFE08320.toInt(),
+            accentText = 0xFFFFFFFF.toInt(),
+            shadowColor = 0x1D285880,
+            borderColor = 0x24F59B38,
+            toolbarIconColor = 0xFF4A647B.toInt(),
+            composingPillBg = 0xFFF59B38.toInt(),
+            composingPillText = 0xFFFFFFFF.toInt(),
+            comboCounterText = 0xFFEA5C45.toInt(),
+            popupBg = 0xFFFFFFFF.toInt(),
+            popupText = 0xFF423125.toInt()
+        ),
+        mascot = MascotConfig(
+            enabled = true,
+            species = MascotSpecies.SOLAR,
+            positionRatio = 0.81f,
+            bodyColor = 0xFFFFD659.toInt(),
+            innerEarColor = 0xFFFFAD3B.toInt(),
+            eyeColor = 0xFF3B2314.toInt(),
+            pupilColor = 0xFF28170C.toInt(),
+            cheekColor = 0xFFFF9678.toInt(),
+            showCheeks = true,
+            pawPrintStyle = PawPrintStyle.STAR,
+            pawPrintMotion = PawPrintMotion.FLOAT_UP,
+            pawPrintColor = 0xFFF5A030.toInt(),
+            pawPrintOpacity = 0.78f
+        )
+    )
+
     val all: List<ThemePreset> = listOf(
+        solarGlow,
         sakuraCat,
         strawberryMilk,
         peachMochi,

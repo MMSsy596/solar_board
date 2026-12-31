@@ -18,6 +18,9 @@ class InputComposer(
 
     var learningEnabled: Boolean = true
     var autoExpandShortcuts: Boolean = true
+    var modernTonePlacement: Boolean
+        get() = telex.modernTonePlacement
+        set(value) { telex.modernTonePlacement = value }
     var shortcuts: List<TextShortcut> = TextShortcutCodec.defaultShortcuts
 
     private val telex = TelexEngine()
@@ -68,6 +71,16 @@ class InputComposer(
         englishWord.clear()
         sentenceBuffer.clear()
         languageModel.resetContext()
+    }
+
+    /**
+     * Re-opens an already committed Vietnamese word (e.g., after deleting the trailing space
+     * in "â " -> "â") so tone/diacritic keys immediately modify it again.
+     */
+    fun restoreComposingWord(word: String): OutputAction {
+        if (word.isEmpty() || mode != InputMode.VI_TELEX) return currentSnapshot()
+        telex.restoreComposing(word)
+        return currentSnapshot()
     }
 
     fun flush(learn: Boolean = false): String {

@@ -1,0 +1,8 @@
+{
+  "versionCode": 10,
+  "versionName": "0.5.0",
+  "apkUrl": "https://drive.usercontent.google.com/download?id=1QMrEem5C72ElL4BZdgsxQkgrsN2SVHCn&export=download&confirm=t",
+  "sha256": "7c634f5ee9c4ca54867b2f3c79d7d5a882f9c8cfbaad4a18588b6aa52bf0e96c",
+  "sizeBytes": 6831419,
+  "changelog": "Đổi tên app thành SolarBoard với icon mặt trời mới & theme Solar Glow; thêm pet Solar có tia nắng xoay, hào quang, sao lấp lánh, đổi màu đỏ khi giữ xóa & tương tác chạm/xoa đầu; sửa bỏ dấu sau khi xóa dấu cách (â + Space + ⌫ + s → ấ); mặc định bỏ dấu kiểu cũ chuẩn Gboard/Laban Key (hòa, xóa, khỏe, thủy, tùy) kèm công tắc kiểu mới & tự nâng ưo→ươ; chuyển nguồn cập nhật sang GitHub MMSsy596/solar_board."
+}

@@ -254,7 +254,8 @@ class FullFeaturesTest {
     fun customPetsNanBaoAndKinhDenRoundTripAcrossAllPoses() {
         for (species in listOf(
             com.pawboard.keyboard.config.MascotSpecies.NANBAO,
-            com.pawboard.keyboard.config.MascotSpecies.KINH_DEN
+            com.pawboard.keyboard.config.MascotSpecies.KINH_DEN,
+            com.pawboard.keyboard.config.MascotSpecies.SOLAR
         )) {
             for (pose in com.pawboard.keyboard.config.MascotPose.entries) {
                 val cfg = KeyboardConfig().copy(mascot = KeyboardConfig().mascot.copy(species = species, pose = pose))
@@ -266,6 +267,8 @@ class FullFeaturesTest {
                 assertEquals(pose, m.pose)
             }
         }
+        assertTrue(ThemePresets.findById("solar_glow")?.mascot?.species == com.pawboard.keyboard.config.MascotSpecies.SOLAR)
+        assertTrue(com.pawboard.keyboard.update.AppUpdater.DEFAULT_MANIFEST_URL.contains("MMSsy596/solar_board"))
     }
 
     @Test
@@ -295,5 +298,32 @@ class FullFeaturesTest {
         assertEquals("", state.happyBubbleText)
         assertEquals(0f, state.happyBubbleMs, 0.01f)
         assertEquals(false, state.isHappyMood)
+    }
+
+    @Test
+    fun deletingSpaceAfterVietnameseWordRecomposesForToneAndDiacritics() {
+        val svc = com.pawboard.keyboard.ime.PawBoardService.Companion
+        // After deleting trailing space from "â " -> editor has "â"
+        assertEquals("â", svc.extractTrailingComposingWord("â"))
+        assertEquals("tiếng", svc.extractTrailingComposingWord("nói tiếng"))
+        assertEquals("", svc.extractTrailingComposingWord("â "))
+        assertEquals("", svc.extractTrailingComposingWord("xong."))
+        assertEquals("", svc.extractTrailingComposingWord(""))
+
+        // Round-trip inside InputComposer: type "aa" -> "â", space -> "â ", delete space -> restore "â", type "s" -> "ấ"
+        val composer = InputComposer(InputMode.VI_TELEX)
+        composer.processTextKey("a")
+        val circumflex = composer.processTextKey("a")
+        assertEquals("â", circumflex.composingText)
+        assertEquals("â ", composer.processSpace().commitText)
+        assertEquals(false, composer.isComposing)
+
+        val restored = composer.restoreComposingWord("â")
+        assertEquals("â", restored.composingText)
+        assertTrue(composer.isComposing)
+        val toned = composer.processTextKey("s")
+        assertEquals("ấ", toned.composingText)
+        val removed = composer.processTextKey("z")
+        assertEquals("â", removed.composingText)
     }
 }

@@ -9,6 +9,7 @@ enum class MascotSpecies(val displayName: String) {
     FOX("Cáo"),
     NANBAO("NanBao"),
     KINH_DEN("Kính Đen"),
+    SOLAR("Solar"),
     CUSTOM_IMAGE("Ảnh riêng")
 }
 
@@ -136,7 +137,8 @@ data class TypingConfig(
     val autoExpandShortcuts: Boolean = true,
     val spacebarCursorSwipe: Boolean = true,
     val doubleSpacePeriod: Boolean = true,
-    val captureClipboardHistory: Boolean = true
+    val captureClipboardHistory: Boolean = true,
+    val modernTonePlacement: Boolean = false
 )
 
 data class KeyboardConfig(

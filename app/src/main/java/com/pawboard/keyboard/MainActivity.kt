@@ -222,6 +222,7 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
         previewComposer = InputComposer(config.typing.inputMode, lmRepo.load()).apply {
             learningEnabled = config.typing.learnUserStyle
             autoExpandShortcuts = config.typing.autoExpandShortcuts
+            modernTonePlacement = config.typing.modernTonePlacement
             shortcuts = shortcutStore.load()
         }
 
@@ -289,7 +290,7 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
             insets
         }
         val title = TextView(this).apply {
-            text = "PawBoard Studio"
+            text = "SolarBoard Studio"
             textSize = 20f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(0xFF1E222B.toInt())
@@ -303,7 +304,7 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
         val btnEnable = makePillButton("1. Bật bàn phím", 0xFFF25C78.toInt(), Color.WHITE) {
             startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
         }
-        val btnSelect = makePillButton("2. Chọn PawBoard", 0xFFEAEEF5.toInt(), 0xFF283040.toInt()) {
+        val btnSelect = makePillButton("2. Chọn SolarBoard", 0xFFEAEEF5.toInt(), 0xFF283040.toInt()) {
             val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
             imm?.showInputMethodPicker()
         }
@@ -459,7 +460,7 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
         addSectionTitle("Sao lưu Full (Cài đặt + Phong cách gõ + Viết tắt + Ghim)")
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         row.addView(makePillButton("Xuất Full JSON", 0xFFEAEEF5.toInt(), 0xFF283040.toInt()) {
-            exportJsonLauncher.launch("pawboard-full-backup.json")
+            exportJsonLauncher.launch("solarboard-full-backup.json")
         }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(8) })
         row.addView(makePillButton("Nhập JSON", 0xFFEAEEF5.toInt(), 0xFF283040.toInt()) {
             importJsonLauncher.launch("application/json")
@@ -534,7 +535,7 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
             commitConfig(config.copy(mascot = config.mascot.copy(pose = pose, enabled = true)))
             renderControls()
         }
-        addInfoCard("Tương tác trực tiếp: Chạm vào pet để chào hỏi · Chạm đúp để thả tim · Vuốt trái/phải lên đầu pet để xoa đầu! NanBao & Kính Đen cũng vươn tay gõ phím y như thú cưng.")
+        addInfoCard("Tương tác trực tiếp: Chạm vào pet để chào hỏi · Chạm đúp để thả tim · Vuốt trái/phải lên đầu pet để xoa đầu! NanBao, Kính Đen & Solar đều vươn tay gõ phím y như thú cưng.")
 
         val imgRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         imgRow.addView(makePillButton("Chọn ảnh PNG/JPG riêng", 0xFFF25C78.toInt(), Color.WHITE) {
@@ -609,6 +610,10 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)).apply { bottomMargin = dp(8) })
 
         addSectionTitle("Thông minh & Cử chỉ")
+        addSwitch("Bỏ dấu kiểu mới (hoà, khoẻ, thuỷ — tắt = kiểu cũ Gboard/Laban)", t.modernTonePlacement) { v ->
+            previewComposer.modernTonePlacement = v
+            commitConfig(config.copy(typing = config.typing.copy(modernTonePlacement = v)))
+        }
         addSwitch("Học phong cách nhắn để gợi ý tốt hơn", t.learnUserStyle) { v ->
             previewComposer.learningEnabled = v
             commitConfig(config.copy(typing = config.typing.copy(learnUserStyle = v)))
@@ -634,9 +639,9 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
     }
 
     private fun renderToolsTab() {
-        addSectionTitle("Cập nhật ứng dụng (tạm qua Google Drive)")
+        addSectionTitle("Cập nhật ứng dụng (GitHub Releases)")
         val (curCode, curName) = appUpdater.getCurrentVersion()
-        addInfoCard("Phiên bản hiện tại: v$curName (code $curCode)\nApp sẽ tự tải APK, kiểm tra SHA-256 & packageName rồi mở trình cài đặt Android 1 chạm.")
+        addInfoCard("Phiên bản hiện tại: v$curName (code $curCode)\nNguồn: github.com/MMSsy596/solar_board — tự tải APK, kiểm tra SHA-256 & packageName rồi mở trình cài đặt 1 chạm.")
         val updRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         updRow.addView(makePillButton("🔄 Kiểm tra cập nhật", 0xFFF25C78.toInt(), Color.WHITE) {
             startUpdateCheck()
@@ -764,7 +769,7 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
     private fun showEditUpdateUrlDialog() {
         val input = EditText(this).apply {
             setText(appUpdater.getManifestUrl())
-            hint = "Dán link hoặc ID file pawboard-update.json trên Drive"
+            hint = "Dán link JSON raw trên GitHub hoặc link/ID Google Drive"
             textSize = 12.5f
         }
         val box = LinearLayout(this).apply {
@@ -797,7 +802,7 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
                     is UpdateCheckResult.UpToDate -> {
                         AlertDialog.Builder(this)
                             .setTitle("Đang ở bản mới nhất")
-                            .setMessage("PawBoard v${result.currentVersionName} (code ${result.currentVersionCode}) là phiên bản mới nhất.")
+                            .setMessage("SolarBoard v${result.currentVersionName} (code ${result.currentVersionCode}) là phiên bản mới nhất.")
                             .setPositiveButton("OK", null)
                             .show()
                     }
@@ -830,7 +835,7 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
         if (!appUpdater.canInstallPackages()) {
             AlertDialog.Builder(this)
                 .setTitle("Cần quyền cài đặt cập nhật")
-                .setMessage("Hãy bật công tắc 'Cho phép từ nguồn này' cho PawBoard để mở trình cài đặt cập nhật 1 chạm.")
+                .setMessage("Hãy bật công tắc 'Cho phép từ nguồn này' cho SolarBoard để mở trình cài đặt cập nhật 1 chạm.")
                 .setNegativeButton("Hủy", null)
                 .setPositiveButton("Mở cài đặt") { _, _ ->
                     appUpdater.openInstallPermissionSettings()
@@ -855,7 +860,7 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
             addView(progressBar)
         }
         val dialog = AlertDialog.Builder(this)
-            .setTitle("Đang tải PawBoard v${manifest.versionName}")
+            .setTitle("Đang tải SolarBoard v${manifest.versionName}")
             .setView(box)
             .setCancelable(false)
             .show()
@@ -951,10 +956,23 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
             val end = testInput.selectionEnd.coerceIn(pos, editable.length)
             if (end > pos) {
                 editable.delete(pos, end)
+                previewKeyboard.setComposingState("", emptyList())
             } else if (pos > 0) {
                 editable.delete(pos - 1, pos)
+                val before = editable.subSequence(0, (pos - 1).coerceAtLeast(0)).toString()
+                val recompose = if (previewComposer.mode == InputMode.VI_TELEX) {
+                    com.pawboard.keyboard.ime.PawBoardService.extractTrailingComposingWord(before)
+                } else ""
+                if (recompose.isNotEmpty()) {
+                    val restored = previewComposer.restoreComposingWord(recompose)
+                    lastComposingLen = restored.composingText.length
+                    previewKeyboard.setComposingState(restored.previewLabel.ifEmpty { restored.composingText }, restored.candidates)
+                } else {
+                    previewKeyboard.setComposingState("", emptyList())
+                }
+            } else {
+                previewKeyboard.setComposingState("", emptyList())
             }
-            previewKeyboard.setComposingState("", emptyList())
         } else {
             applyPreviewAction(action)
         }

@@ -91,19 +91,33 @@ class MascotRenderer {
         val pose = config.pose
 
         val isChibi = config.species == MascotSpecies.NANBAO || config.species == MascotSpecies.KINH_DEN
-        val isLightBody = if (isChibi) false else isLightColor(config.bodyColor)
+        val isSolar = config.species == MascotSpecies.SOLAR
+        val isLightBody = if (isChibi || isSolar) false else isLightColor(config.bodyColor)
         val contourColor = 0x2E000000
         val leftExtended = state.leftArm.active && config.elasticPawEnabled
         val rightExtended = state.rightArm.active && config.elasticPawEnabled
         val earTilt = sin(state.earWiggle * PI.toFloat()) * 4f
         val tailSwing = sin(state.breathPhase * 1.15f) * 5.5f * s
 
-        val armBodyColor = if (isChibi) CHIBI_SKIN else config.bodyColor
-        val armPadColor = if (isChibi) CHIBI_BLUSH else config.innerEarColor
-        val torsoColor = if (isChibi) CHIBI_SHIRT else config.bodyColor
+        val armBodyColor = when {
+            isChibi -> CHIBI_SKIN
+            isSolar -> SOLAR_GOLD
+            else -> config.bodyColor
+        }
+        val armPadColor = when {
+            isChibi -> CHIBI_BLUSH
+            isSolar -> SOLAR_ORANGE
+            else -> config.innerEarColor
+        }
+        val torsoColor = when {
+            isChibi -> CHIBI_SHIRT
+            isSolar -> SOLAR_GOLD
+            else -> config.bodyColor
+        }
         val legColor = when (config.species) {
             MascotSpecies.NANBAO -> NANBAO_PANTS
             MascotSpecies.KINH_DEN -> KINH_SHIRT
+            MascotSpecies.SOLAR -> SOLAR_ORANGE
             else -> config.bodyColor
         }
         val sleeveColor = if (isChibi) CHIBI_SHIRT else 0
@@ -118,7 +132,7 @@ class MascotRenderer {
                 if (config.species == MascotSpecies.NANBAO) {
                     drawNanBaoBackHair(canvas, cx, cy - 8f * s, s, wide = false)
                 }
-                if (!isChibi) {
+                if (!isChibi && !isSolar) {
                     drawCuteTail(canvas, cx + 12f * s, cy + 12f * s, cx + 27f * s, cy + 3f * s + tailSwing, cx + 24f * s, cy - 11f * s, config.bodyColor, isLightBody, contourColor, s)
                 }
                 // Two cute chubby legs standing on toolbar edge
@@ -142,8 +156,8 @@ class MascotRenderer {
                     canvas.drawOval(rect, paint)
                     paint.color = legColor
                 }
-                drawCurvedPawArm(canvas, cx - 12.5f * s, cy + 2f * s, if (leftExtended) state.leftArm.currentX else cx - 19f * s, if (leftExtended) state.leftArm.currentY else cy + 17f * s, if (isChibi) 7.4f * s else 8.8f * s, armBodyColor, armPadColor, isLightBody || isChibi, leftExtended, true, s, isChibi, sleeveColor, bracelet)
-                drawCurvedPawArm(canvas, cx + 12.5f * s, cy + 2f * s, if (rightExtended) state.rightArm.currentX else cx + 19f * s, if (rightExtended) state.rightArm.currentY else cy + 17f * s, if (isChibi) 7.4f * s else 8.8f * s, armBodyColor, armPadColor, isLightBody || isChibi, rightExtended, false, s, isChibi, sleeveColor, bracelet)
+                drawCurvedPawArm(canvas, cx - 12.5f * s, cy + 2f * s, if (leftExtended) state.leftArm.currentX else cx - 19f * s, if (leftExtended) state.leftArm.currentY else cy + 17f * s, if (isChibi || isSolar) 7.4f * s else 8.8f * s, armBodyColor, armPadColor, isLightBody || isChibi || isSolar, leftExtended, true, s, isChibi || isSolar, sleeveColor, bracelet)
+                drawCurvedPawArm(canvas, cx + 12.5f * s, cy + 2f * s, if (rightExtended) state.rightArm.currentX else cx + 19f * s, if (rightExtended) state.rightArm.currentY else cy + 17f * s, if (isChibi || isSolar) 7.4f * s else 8.8f * s, armBodyColor, armPadColor, isLightBody || isChibi || isSolar, rightExtended, false, s, isChibi || isSolar, sleeveColor, bracelet)
                 paint.style = Paint.Style.FILL
                 paint.color = torsoColor
                 rect.set(cx - 15.5f * s, cy - 5f * s, cx + 15.5f * s, cy + 19.5f * s)
@@ -172,7 +186,7 @@ class MascotRenderer {
                 if (config.species == MascotSpecies.NANBAO) {
                     drawNanBaoBackHair(canvas, cx - 8f * s, baseY - 2f * s, s, wide = true)
                 }
-                if (!isChibi) {
+                if (!isChibi && !isSolar) {
                     drawCuteTail(canvas, cx + 22f * s, baseY + 6f * s, cx + 36f * s, baseY + 2f * s + tailSwing * 0.7f, cx + 33f * s, baseY - 7f * s, config.bodyColor, isLightBody, contourColor, s)
                 }
                 paint.style = Paint.Style.FILL
@@ -190,8 +204,8 @@ class MascotRenderer {
                     strokePaint.strokeWidth = 1.1f * s
                     canvas.drawRoundRect(rect, 11f * s, 11f * s, strokePaint)
                 }
-                drawCurvedPawArm(canvas, cx - 12f * s, baseY + 9f * s, if (leftExtended) state.leftArm.currentX else cx - 18f * s, if (leftExtended) state.leftArm.currentY else baseY + 15.5f * s, if (isChibi) 7.4f * s else 9.2f * s, armBodyColor, armPadColor, isLightBody || isChibi, leftExtended, true, s, isChibi, sleeveColor, bracelet)
-                drawCurvedPawArm(canvas, cx + 1f * s, baseY + 9f * s, if (rightExtended) state.rightArm.currentX else cx + 4f * s, if (rightExtended) state.rightArm.currentY else baseY + 15.5f * s, if (isChibi) 7.4f * s else 9.2f * s, armBodyColor, armPadColor, isLightBody || isChibi, rightExtended, false, s, isChibi, sleeveColor, bracelet)
+                drawCurvedPawArm(canvas, cx - 12f * s, baseY + 9f * s, if (leftExtended) state.leftArm.currentX else cx - 18f * s, if (leftExtended) state.leftArm.currentY else baseY + 15.5f * s, if (isChibi || isSolar) 7.4f * s else 9.2f * s, armBodyColor, armPadColor, isLightBody || isChibi || isSolar, leftExtended, true, s, isChibi || isSolar, sleeveColor, bracelet)
+                drawCurvedPawArm(canvas, cx + 1f * s, baseY + 9f * s, if (rightExtended) state.rightArm.currentX else cx + 4f * s, if (rightExtended) state.rightArm.currentY else baseY + 15.5f * s, if (isChibi || isSolar) 7.4f * s else 9.2f * s, armBodyColor, armPadColor, isLightBody || isChibi || isSolar, rightExtended, false, s, isChibi || isSolar, sleeveColor, bracelet)
                 drawHeadSlot(canvas, cx - 8f * s, baseY - 6f * s, earTilt, s, config, state, isLightBody, contourColor, customBitmap)
             }
 
@@ -220,10 +234,10 @@ class MascotRenderer {
                     drawCuteTail(canvas, cx + 21f * s, baseY + 5f * s, cx + 16f * s, baseY + 17f * s, cx - 6f * s, baseY + 14.5f * s, config.bodyColor, isLightBody, contourColor, s)
                 }
                 if (leftExtended) {
-                    drawCurvedPawArm(canvas, cx - 11f * s, baseY + 6f * s, state.leftArm.currentX, state.leftArm.currentY, if (isChibi) 7.4f * s else 9.5f * s, armBodyColor, armPadColor, isLightBody || isChibi, true, true, s, isChibi, sleeveColor, bracelet)
+                    drawCurvedPawArm(canvas, cx - 11f * s, baseY + 6f * s, state.leftArm.currentX, state.leftArm.currentY, if (isChibi || isSolar) 7.4f * s else 9.5f * s, armBodyColor, armPadColor, isLightBody || isChibi || isSolar, true, true, s, isChibi || isSolar, sleeveColor, bracelet)
                 }
                 if (rightExtended) {
-                    drawCurvedPawArm(canvas, cx + 11f * s, baseY + 6f * s, state.rightArm.currentX, state.rightArm.currentY, if (isChibi) 7.4f * s else 9.5f * s, armBodyColor, armPadColor, isLightBody || isChibi, true, false, s, isChibi, sleeveColor, bracelet)
+                    drawCurvedPawArm(canvas, cx + 11f * s, baseY + 6f * s, state.rightArm.currentX, state.rightArm.currentY, if (isChibi || isSolar) 7.4f * s else 9.5f * s, armBodyColor, armPadColor, isLightBody || isChibi || isSolar, true, false, s, isChibi || isSolar, sleeveColor, bracelet)
                 }
                 drawHeadSlot(canvas, cx - 4f * s, baseY - 3.5f * s, earTilt * 0.6f, s * 0.96f, config, state, isLightBody, contourColor, customBitmap)
             }
@@ -235,8 +249,8 @@ class MascotRenderer {
                     drawNanBaoBackHair(canvas, cx, peekY - 2f * s, s * 0.96f, wide = false)
                 }
                 drawHeadSlot(canvas, cx, peekY - 3f * s, earTilt, s, config, state, isLightBody, contourColor, customBitmap)
-                drawCurvedPawArm(canvas, cx - 12f * s, peekY + 10f * s, if (leftExtended) state.leftArm.currentX else cx - 13f * s, if (leftExtended) state.leftArm.currentY else peekY + 13f * s, if (isChibi) 7.6f * s else 10.2f * s, armBodyColor, armPadColor, isLightBody || isChibi, leftExtended, true, s, isChibi, 0, bracelet)
-                drawCurvedPawArm(canvas, cx + 12f * s, peekY + 10f * s, if (rightExtended) state.rightArm.currentX else cx + 13f * s, if (rightExtended) state.rightArm.currentY else peekY + 13f * s, if (isChibi) 7.6f * s else 10.2f * s, armBodyColor, armPadColor, isLightBody || isChibi, rightExtended, false, s, isChibi, 0, bracelet)
+                drawCurvedPawArm(canvas, cx - 12f * s, peekY + 10f * s, if (leftExtended) state.leftArm.currentX else cx - 13f * s, if (leftExtended) state.leftArm.currentY else peekY + 13f * s, if (isChibi || isSolar) 7.6f * s else 10.2f * s, armBodyColor, armPadColor, isLightBody || isChibi || isSolar, leftExtended, true, s, isChibi || isSolar, 0, bracelet)
+                drawCurvedPawArm(canvas, cx + 12f * s, peekY + 10f * s, if (rightExtended) state.rightArm.currentX else cx + 13f * s, if (rightExtended) state.rightArm.currentY else peekY + 13f * s, if (isChibi || isSolar) 7.6f * s else 10.2f * s, armBodyColor, armPadColor, isLightBody || isChibi || isSolar, rightExtended, false, s, isChibi || isSolar, 0, bracelet)
             }
 
             MascotPose.STRETCH -> {
@@ -246,7 +260,7 @@ class MascotRenderer {
                 if (config.species == MascotSpecies.NANBAO) {
                     drawNanBaoBackHair(canvas, cx - 10f * s, baseY + 1f * s, s * 0.96f, wide = true)
                 }
-                if (!isChibi) {
+                if (!isChibi && !isSolar) {
                     drawCuteTail(canvas, cx + 22f * s, baseY - 5f * s, cx + 31f * s, baseY - 22f * s + tailSwing * 0.5f, cx + 22f * s, baseY - 29f * s, config.bodyColor, isLightBody, contourColor, s)
                 }
                 paint.style = Paint.Style.FILL
@@ -266,8 +280,8 @@ class MascotRenderer {
                 paint.color = legColor
                 rect.set(cx + 17f * s, baseY + 6f * s, cx + 26f * s, baseY + 21f * s)
                 canvas.drawRoundRect(rect, 4.5f * s, 4.5f * s, paint)
-                drawCurvedPawArm(canvas, cx - 12f * s, baseY + 9f * s, if (leftExtended) state.leftArm.currentX else cx - 28f * s, if (leftExtended) state.leftArm.currentY else baseY + 17f * s, if (isChibi) 7.2f * s else 9.0f * s, armBodyColor, armPadColor, isLightBody || isChibi, leftExtended, true, s, isChibi, sleeveColor, bracelet)
-                drawCurvedPawArm(canvas, cx - 4f * s, baseY + 11f * s, if (rightExtended) state.rightArm.currentX else cx - 12f * s, if (rightExtended) state.rightArm.currentY else baseY + 18f * s, if (isChibi) 7.2f * s else 9.0f * s, armBodyColor, armPadColor, isLightBody || isChibi, rightExtended, false, s, isChibi, sleeveColor, bracelet)
+                drawCurvedPawArm(canvas, cx - 12f * s, baseY + 9f * s, if (leftExtended) state.leftArm.currentX else cx - 28f * s, if (leftExtended) state.leftArm.currentY else baseY + 17f * s, if (isChibi || isSolar) 7.2f * s else 9.0f * s, armBodyColor, armPadColor, isLightBody || isChibi || isSolar, leftExtended, true, s, isChibi || isSolar, sleeveColor, bracelet)
+                drawCurvedPawArm(canvas, cx - 4f * s, baseY + 11f * s, if (rightExtended) state.rightArm.currentX else cx - 12f * s, if (rightExtended) state.rightArm.currentY else baseY + 18f * s, if (isChibi || isSolar) 7.2f * s else 9.0f * s, armBodyColor, armPadColor, isLightBody || isChibi || isSolar, rightExtended, false, s, isChibi || isSolar, sleeveColor, bracelet)
                 drawHeadSlot(canvas, cx - 11f * s, baseY - 2f * s, earTilt, s * 0.96f, config, state, isLightBody, contourColor, customBitmap)
             }
 
@@ -281,14 +295,14 @@ class MascotRenderer {
                     shoulderY = cy + 6f * s,
                     tipX = if (leftExtended) state.leftArm.currentX else cx - 10.0f * s,
                     tipY = if (leftExtended) state.leftArm.currentY else cy + 29f * s,
-                    width = if (isChibi) 7.6f * s else 10.5f * s,
+                    width = if (isChibi || isSolar) 7.6f * s else 10.5f * s,
                     bodyColor = armBodyColor,
                     padColor = armPadColor,
-                    isLightBody = isLightBody || isChibi,
+                    isLightBody = isLightBody || isChibi || isSolar,
                     extended = leftExtended,
                     isLeft = true,
                     s = s,
-                    isHumanHand = isChibi,
+                    isHumanHand = isChibi || isSolar,
                     sleeveColor = sleeveColor,
                     silverBracelet = bracelet
                 )
@@ -298,14 +312,14 @@ class MascotRenderer {
                     shoulderY = cy + 6f * s,
                     tipX = if (rightExtended) state.rightArm.currentX else cx + 10.0f * s,
                     tipY = if (rightExtended) state.rightArm.currentY else cy + 29f * s,
-                    width = if (isChibi) 7.6f * s else 10.5f * s,
+                    width = if (isChibi || isSolar) 7.6f * s else 10.5f * s,
                     bodyColor = armBodyColor,
                     padColor = armPadColor,
-                    isLightBody = isLightBody || isChibi,
+                    isLightBody = isLightBody || isChibi || isSolar,
                     extended = rightExtended,
                     isLeft = false,
                     s = s,
-                    isHumanHand = isChibi,
+                    isHumanHand = isChibi || isSolar,
                     sleeveColor = sleeveColor,
                     silverBracelet = bracelet
                 )
@@ -409,6 +423,7 @@ class MascotRenderer {
         when (config.species) {
             MascotSpecies.NANBAO -> drawNanBaoHead(canvas, cx, headY, s, config, state)
             MascotSpecies.KINH_DEN -> drawKinhDenHead(canvas, cx, headY, s, config, state)
+            MascotSpecies.SOLAR -> drawSolarHead(canvas, cx, headY, s, config, state)
             else -> {
                 drawSpeciesEarsAndHead(canvas, cx, headY, s, config, isLightBody, contourColor)
                 drawDetailedFace(canvas, cx, headY, s, config, state, isLightBody)
@@ -722,6 +737,137 @@ class MascotRenderer {
         }
     }
 
+    private fun drawSolarHead(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        s: Float,
+        config: MascotConfig,
+        state: MascotState
+    ) {
+        val lookX = if (config.eyeTrackingEnabled) state.lookX * 1.9f * s else 0f
+        val lookY = if (config.eyeTrackingEnabled) state.lookY * 1.5f * s else 0f
+        val angry = state.annoyed && config.annoyedOnDeleteHold
+        val happy = state.isHappyMood
+
+        // Soft glowing sunlit aura halo behind Solar!
+        paint.style = Paint.Style.FILL
+        paint.color = if (angry) 0x55FF6B57 else 0x45FFE066
+        val auraPulse = 1f + sin(state.breathPhase * 1.6f) * 0.08f + (if (happy) 0.12f else 0f)
+        canvas.drawCircle(cx, cy, 29f * s * auraPulse, paint)
+
+        // 14 gently rotating plump sunbeam rays (turns warm coral-red when annoyed!)
+        val rayColor = if (angry) 0xFFF26452.toInt() else SOLAR_ORANGE
+        val rayOutline = if (angry) 0xFFB8392B.toInt() else SOLAR_OUTLINE
+        val rotRad = state.breathPhase * (if (angry) 0.8f else 0.25f)
+        val innerR = 17.5f * s
+        val outerR = (if (happy) 28.5f else 26.2f) * s + sin(state.breathPhase * 2.2f) * 1.0f * s
+        val rayCount = 14
+        path.reset()
+        for (i in 0 until rayCount * 2) {
+            val ang = rotRad + i * (PI.toFloat() / rayCount)
+            val r = if (i % 2 == 0) outerR else innerR
+            val px = cx + cos(ang) * r
+            val py = cy + sin(ang) * r
+            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+        }
+        path.close()
+        paint.color = rayColor
+        canvas.drawPath(path, paint)
+        strokePaint.color = rayOutline
+        strokePaint.strokeWidth = 1.4f * s
+        canvas.drawPath(path, strokePaint)
+
+        // Main plump golden sun face + warm inner sunlit highlight!
+        paint.style = Paint.Style.FILL
+        paint.color = if (angry) 0xFFFFB270.toInt() else SOLAR_GOLD
+        canvas.drawCircle(cx, cy, 19.2f * s, paint)
+        paint.color = SOLAR_GLOW
+        paint.alpha = 180
+        rect.set(cx - 13.5f * s, cy - 15.5f * s, cx + 13.5f * s, cy - 2.0f * s)
+        canvas.drawOval(rect, paint)
+        paint.alpha = 255
+        strokePaint.color = rayOutline
+        strokePaint.strokeWidth = 1.4f * s
+        canvas.drawCircle(cx, cy, 19.2f * s, strokePaint)
+
+        // Sparkling floating sunlight motes when happy / tapping / petting!
+        if (happy) {
+            paint.color = 0xFFFFF3A6.toInt()
+            for (k in 0..2) {
+                val a = state.breathPhase * 2f + k * 2.1f
+                val mx = cx + cos(a) * 28f * s
+                val my = cy + sin(a) * 25f * s
+                canvas.save()
+                canvas.translate(mx, my)
+                drawStar(canvas, 4.2f * s)
+                canvas.restore()
+            }
+        }
+
+        // Cute big expressive dark brown eyes tracking every tapped key!
+        val ey = cy - 1.2f * s
+        val exOff = 7.8f * s
+        val er = 4.3f * s
+        if (angry) {
+            strokePaint.color = SOLAR_EYE
+            strokePaint.strokeWidth = 2.2f * s
+            canvas.drawLine(cx - exOff - 4.0f * s, ey - 2.8f * s, cx - exOff + 3.2f * s, ey + 1.4f * s, strokePaint)
+            canvas.drawLine(cx + exOff + 4.0f * s, ey - 2.8f * s, cx + exOff - 3.2f * s, ey + 1.4f * s, strokePaint)
+            paint.color = SOLAR_EYE
+            canvas.drawCircle(cx - exOff, ey + 2.4f * s, 1.7f * s, paint)
+            canvas.drawCircle(cx + exOff, ey + 2.4f * s, 1.7f * s, paint)
+        } else if (state.blinkProgress > 0.68f) {
+            strokePaint.color = SOLAR_EYE
+            strokePaint.strokeWidth = 2.0f * s
+            rect.set(cx - exOff - 4.2f * s, ey - 2.0f * s, cx - exOff + 4.2f * s, ey + 3.4f * s)
+            canvas.drawArc(rect, 190f, 160f, false, strokePaint)
+            rect.set(cx + exOff - 4.2f * s, ey - 2.0f * s, cx + exOff + 4.2f * s, ey + 3.4f * s)
+            canvas.drawArc(rect, 190f, 160f, false, strokePaint)
+        } else {
+            val scaleY = (1f - state.blinkProgress * 0.65f).coerceIn(0.32f, 1f)
+            for (dir in listOf(-1f, 1f)) {
+                val ex = cx + dir * exOff
+                val px = ex + lookX * 0.75f
+                val py = ey + lookY * 0.65f * scaleY
+                paint.style = Paint.Style.FILL
+                paint.color = SOLAR_EYE
+                rect.set(px - er, py - er * scaleY, px + er, py + er * scaleY)
+                canvas.drawOval(rect, paint)
+                paint.color = Color.WHITE
+                canvas.drawCircle(px - 1.3f * s, py - 1.5f * s, 1.45f * s, paint)
+                canvas.drawCircle(px + 1.3f * s, py + 1.1f * s, 0.7f * s, paint)
+            }
+        }
+
+        // Warm rosy coral-pink cheeks
+        paint.style = Paint.Style.FILL
+        paint.color = if (config.showCheeks) config.cheekColor else SOLAR_CHEEK
+        paint.alpha = if (happy) 220 else 175
+        rect.set(cx - 14.8f * s, cy + 3.4f * s, cx - 8.6f * s, cy + 7.2f * s)
+        canvas.drawOval(rect, paint)
+        rect.set(cx + 8.6f * s, cy + 3.4f * s, cx + 14.8f * s, cy + 7.2f * s)
+        canvas.drawOval(rect, paint)
+        paint.alpha = 255
+
+        // Friendly warm smile (big joyful open smile when happy, pout when annoyed!)
+        strokePaint.color = SOLAR_EYE
+        strokePaint.strokeWidth = 1.65f * s
+        if (angry) {
+            rect.set(cx - 4.0f * s, cy + 7.5f * s, cx + 4.0f * s, cy + 12.2f * s)
+            canvas.drawArc(rect, 195f, 150f, false, strokePaint)
+        } else if (happy) {
+            paint.color = 0xFFE85D5A.toInt()
+            rect.set(cx - 5.2f * s, cy + 4.8f * s, cx + 5.2f * s, cy + 11.4f * s)
+            canvas.drawArc(rect, 0f, 180f, true, paint)
+            strokePaint.strokeWidth = 1.3f * s
+            canvas.drawArc(rect, 0f, 180f, false, strokePaint)
+        } else {
+            rect.set(cx - 5.0f * s, cy + 3.5f * s, cx + 5.0f * s, cy + 9.8f * s)
+            canvas.drawArc(rect, 16f, 148f, false, strokePaint)
+        }
+    }
+
     private fun drawCuteTail(
         canvas: Canvas,
         x0: Float, y0: Float,
@@ -826,7 +972,7 @@ class MascotRenderer {
         paint.style = Paint.Style.FILL
 
         when (config.species) {
-            MascotSpecies.CAT, MascotSpecies.NANBAO, MascotSpecies.KINH_DEN, MascotSpecies.CUSTOM_IMAGE -> {
+            MascotSpecies.CAT, MascotSpecies.NANBAO, MascotSpecies.KINH_DEN, MascotSpecies.SOLAR, MascotSpecies.CUSTOM_IMAGE -> {
                 drawRoundedEar(canvas, cx - 19f * s, cy - 2f * s, cx - 16f * s, cy - 25f * s, cx - 4f * s, cy - 11f * s, body, inner, s, isLightBody, contourColor)
                 drawRoundedEar(canvas, cx + 19f * s, cy - 2f * s, cx + 16f * s, cy - 25f * s, cx + 4f * s, cy - 11f * s, body, inner, s, isLightBody, contourColor)
             }
@@ -1010,7 +1156,7 @@ class MascotRenderer {
         strokePaint.color = mouthColor
         strokePaint.strokeWidth = 1.35f * s
         when (config.species) {
-            MascotSpecies.CAT, MascotSpecies.NANBAO, MascotSpecies.KINH_DEN, MascotSpecies.CUSTOM_IMAGE -> {
+            MascotSpecies.CAT, MascotSpecies.NANBAO, MascotSpecies.KINH_DEN, MascotSpecies.SOLAR, MascotSpecies.CUSTOM_IMAGE -> {
                 paint.style = Paint.Style.FILL
                 paint.color = config.innerEarColor
                 rect.set(cx - 2.0f * s, cy + 2.8f * s, cx + 2.0f * s, cy + 5.2f * s)
@@ -1159,5 +1305,11 @@ class MascotRenderer {
         private const val KINH_HAIR = 0xFF1D1F25.toInt()
         private const val KINH_HAIR_SHINE = 0xFF424754.toInt()
         private const val KINH_SHIRT = 0xFF1B1D22.toInt()
+        private const val SOLAR_GOLD = 0xFFFFD85E.toInt()
+        private const val SOLAR_GLOW = 0xFFFFF2A8.toInt()
+        private const val SOLAR_ORANGE = 0xFFFFA536.toInt()
+        private const val SOLAR_OUTLINE = 0xFFC96B1E.toInt()
+        private const val SOLAR_CHEEK = 0xFFFF9678.toInt()
+        private const val SOLAR_EYE = 0xFF3E2314.toInt()
     }
 }

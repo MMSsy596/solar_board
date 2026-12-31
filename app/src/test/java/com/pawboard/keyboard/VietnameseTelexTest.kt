@@ -37,9 +37,16 @@ class VietnameseTelexTest {
             "truowcs" to "trước",
             "nguyeenx" to "nguyễn",
             "nghieengs" to "nghiếng",
-            "hoaf" to "hoà",
-            "khoer" to "khoẻ",
-            "thuyr" to "thuỷ",
+            "hoaf" to "hòa",
+            "khoer" to "khỏe",
+            "thuyr" to "thủy",
+            "tuyf" to "tùy",
+            "xoas" to "xóa",
+            "hoanf" to "hoàn",
+            "huyfnh" to "huỳnh",
+            "thuwong" to "thương",
+            "dduwongf" to "đường",
+            "nguwowif" to "người",
             "xoaif" to "xoài",
             "khoays" to "khoáy",
             "mefo" to "mèo",
@@ -130,5 +137,16 @@ class VietnameseTelexTest {
         assertEquals("người", type("ngufoiw"))
         assertEquals("đường", type("ddufowng"))
         assertEquals("mèo", type("mefo"))
+
+        // Explicit modern tone toggle (hoà, khoẻ, thuỷ)
+        val modern = TelexEngine().apply { modernTonePlacement = true }
+        "hoaf".forEach { modern.processChar(it) }
+        assertEquals("hoà", modern.composingText)
+        modern.reset()
+        "khoer".forEach { modern.processChar(it) }
+        assertEquals("khoẻ", modern.composingText)
+        modern.reset()
+        "thuyr".forEach { modern.processChar(it) }
+        assertEquals("thuỷ", modern.composingText)
     }
 }

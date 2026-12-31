@@ -464,6 +464,7 @@ class PawKeyboardView @JvmOverloads constructor(
             MascotSpecies.BEAR -> if (isDoubleTap) listOf("Ôm chặt~", "Ấm áp!") else listOf("Chào nha!", "Mũm mĩm~", "Hì hì!")
             MascotSpecies.FROG -> if (isDoubleTap) listOf("Ộp yêu!", "Cố lên!") else listOf("Ộp ộp~", "Chào nhé!", "Vui lên!")
             MascotSpecies.FOX -> if (isDoubleTap) listOf("Thả tim~", "Cưng quá!") else listOf("Hế lô!", "Mình đây!", "Xinh nha!")
+            MascotSpecies.SOLAR -> if (isDoubleTap) listOf("Kết nối yêu thương!", "Ấm áp quá!") else listOf("Solar đây!", "Tỏa nắng nè!", "Chào bạn nắng!")
             MascotSpecies.CUSTOM_IMAGE -> if (isDoubleTap) listOf("Thương lắm!", "Yêu quá!") else listOf("Chào bạn!", "Hì hì!", "Mình nè!")
         }
         return lines[(petLineCursor++).mod(lines.size)]
@@ -1270,7 +1271,7 @@ class PawKeyboardView @JvmOverloads constructor(
                 canvas.drawRoundRect(addBtn, 10f * d, 10f * d, keyPaint)
                 textPaint.color = c.modifierKeyText
                 textPaint.textSize = 11f * d
-                canvas.drawText("+ Thêm Sticker riêng trong PawBoard Studio", addBtn.centerX(), addBtn.centerY() - (textPaint.descent() + textPaint.ascent()) * 0.5f, textPaint)
+                canvas.drawText("+ Thêm Sticker riêng trong SolarBoard Studio", addBtn.centerX(), addBtn.centerY() - (textPaint.descent() + textPaint.ascent()) * 0.5f, textPaint)
             }
             MediaTab.GIF -> {
                 val catTop = bodyTop

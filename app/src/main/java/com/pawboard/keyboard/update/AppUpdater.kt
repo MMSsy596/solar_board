@@ -69,7 +69,7 @@ object UpdateManifestCodec {
         val trimmed = rawJson.trim()
         if (trimmed.startsWith("<")) {
             return Result.failure(
-                IllegalStateException("File manifest trên Drive đang để riêng tư hoặc trả về trang HTML. Hãy bật quyền 'Bất kỳ ai có liên kết (Người xem)' cho file.")
+                IllegalStateException("Link manifest đang trả về trang HTML thay vì JSON. Hãy kiểm tra link GitHub raw hoặc quyền chia sẻ Drive.")
             )
         }
         val obj = try {
@@ -112,8 +112,17 @@ class AppUpdater(private val context: Context) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun getManifestUrl(): String =
-        prefs.getString(KEY_MANIFEST_URL, DEFAULT_MANIFEST_URL).orEmpty().ifBlank { DEFAULT_MANIFEST_URL }
+    fun getManifestUrl(): String {
+        val stored = prefs.getString(KEY_MANIFEST_URL, null).orEmpty()
+        // Smooth one-time migration from legacy temporary Drive manifest to GitHub repo manifest
+        if (stored.isBlank() || stored.contains(LEGACY_DRIVE_MANIFEST_ID)) {
+            if (stored.contains(LEGACY_DRIVE_MANIFEST_ID)) {
+                prefs.edit().putString(KEY_MANIFEST_URL, DEFAULT_MANIFEST_URL).apply()
+            }
+            return DEFAULT_MANIFEST_URL
+        }
+        return stored
+    }
 
     fun setManifestUrl(raw: String): Boolean {
         val normalized = UpdateManifestCodec.normalizeHttpsDownloadUrl(raw) ?: return false
@@ -191,8 +200,8 @@ class AppUpdater(private val context: Context) {
         val apkUrl = UpdateManifestCodec.normalizeHttpsDownloadUrl(manifest.apkUrl)
             ?: return DownloadResult.Failed("Link APK không hợp lệ.")
         clearCachedApks()
-        val partFile = File(updatesDir(), "pawboard-update.apk.part")
-        val finalFile = File(updatesDir(), "pawboard-update.apk")
+        val partFile = File(updatesDir(), "solarboard-update.apk.part")
+        val finalFile = File(updatesDir(), "solarboard-update.apk")
 
         return try {
             val conn = openWithRedirects(apkUrl)
@@ -204,7 +213,7 @@ class AppUpdater(private val context: Context) {
             val contentType = conn.contentType.orEmpty().lowercase(Locale.US)
             if (contentType.contains("text/html")) {
                 conn.disconnect()
-                return DownloadResult.Failed("Google Drive yêu cầu quyền truy cập. Hãy bật 'Bất kỳ ai có liên kết (Người xem)' cho file APK.")
+                return DownloadResult.Failed("Link tải trả về trang HTML thay vì file APK. Hãy kiểm tra link GitHub Release hoặc quyền chia sẻ Drive.")
             }
             val total = conn.contentLengthLong.takeIf { it > 0L } ?: manifest.sizeBytes
             val digest = MessageDigest.getInstance("SHA-256")
@@ -275,7 +284,7 @@ class AppUpdater(private val context: Context) {
                 connectTimeout = 15_000
                 readTimeout = 25_000
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "PawBoard-Updater/1.0")
+                setRequestProperty("User-Agent", "SolarBoard-Updater/1.0")
             }
             val code = conn.responseCode
             if (code in listOf(301, 302, 303, 307, 308)) {
@@ -302,6 +311,7 @@ class AppUpdater(private val context: Context) {
     companion object {
         private const val PREFS_NAME = "pawboard_updater"
         private const val KEY_MANIFEST_URL = "manifest_url"
-        const val DEFAULT_MANIFEST_URL = "https://drive.usercontent.google.com/download?id=1QKnxem72_49NNlFHXC9vK3OxO8Lu4Hei&export=download&confirm=t"
+        private const val LEGACY_DRIVE_MANIFEST_ID = "1QKnxem72_49NNlFHXC9vK3OxO8Lu4Hei"
+        const val DEFAULT_MANIFEST_URL = "https://raw.githubusercontent.com/MMSsy596/solar_board/main/release/solarboard-update.json"
     }
 }
