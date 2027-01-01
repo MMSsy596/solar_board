@@ -122,6 +122,8 @@ class PawKeyboardView @JvmOverloads constructor(
     private var composingPreview: String = ""
     private var candidates: List<String> = emptyList()
     private val candidateRects = mutableListOf<Pair<String, RectF>>()
+    private var suggestedMedia: List<MediaItem> = emptyList()
+    private val suggestedMediaRects = mutableListOf<Pair<MediaItem, RectF>>()
 
     private var drawer: QuickDrawer = QuickDrawer.NONE
     private var mediaTab: MediaTab = MediaTab.EMOJI
@@ -486,6 +488,12 @@ class PawKeyboardView @JvmOverloads constructor(
         invalidate()
     }
 
+    fun setSuggestedMedia(items: List<MediaItem>) {
+        if (items.map { it.id } == suggestedMedia.map { it.id }) return
+        suggestedMedia = items
+        invalidate()
+    }
+
     fun setTranslateState(
         source: String = translateSourceText,
         result: String = translateResultText,
@@ -691,10 +699,11 @@ class PawKeyboardView @JvmOverloads constructor(
             canvas.drawRect(tb.left, tb.top, tb.right, tb.bottom, panelPaint)
             canvas.restore()
 
-            if (drawer == QuickDrawer.NONE && (candidates.isNotEmpty() || composingPreview.isNotEmpty())) {
+            if (drawer == QuickDrawer.NONE && (candidates.isNotEmpty() || composingPreview.isNotEmpty() || suggestedMedia.isNotEmpty())) {
                 drawCandidateStrip(canvas, tb, d)
             } else {
                 candidateUndoRect.setEmpty()
+                suggestedMediaRects.clear()
                 drawToolbarIcons(canvas, geo, d)
             }
         }
@@ -892,8 +901,52 @@ class PawKeyboardView @JvmOverloads constructor(
         val c = config.colors
         candidateRects.clear()
         candidateUndoRect.setEmpty()
+        suggestedMediaRects.clear()
         var curX = 10f * d
-        val maxRight = (geometry?.mascotAnchorX ?: tb.right) - 34f * d
+        var maxRight = (geometry?.mascotAnchorX ?: tb.right) - 34f * d
+
+        // Reserve space on the right edge for 1–2 contextual Sticker/GIF suggestion thumbnails
+        if (suggestedMedia.isNotEmpty()) {
+            val thumbSize = 28f * d
+            val thumbGap = 5f * d
+            val maxThumbs = if (maxRight - curX >= 170f * d) 2 else if (maxRight - curX >= 100f * d) 1 else 0
+            val shown = suggestedMedia.take(maxThumbs)
+            var rx = maxRight
+            for (item in shown.reversed()) {
+                val rect = RectF(rx - thumbSize, tb.centerY - thumbSize * 0.5f, rx, tb.centerY + thumbSize * 0.5f)
+                suggestedMediaRects.add(item to rect)
+                val file = mediaFileResolver?.invoke(item)
+                val isGif = item.mimeType == "image/gif"
+                val cacheKey = if (isGif) "gif_${item.fileName}" else "st_${item.fileName}"
+                val bmp = getCachedThumb(cacheKey, file, 128, preferOpaque = isGif)
+                canvas.save()
+                cardClipPath.reset()
+                cardClipPath.addRoundRect(rect, 8f * d, 8f * d, Path.Direction.CW)
+                canvas.clipPath(cardClipPath)
+                if (bmp != null) {
+                    canvas.drawBitmap(bmp, null, rect, bitmapPaint)
+                } else {
+                    pillPaint.color = c.composingPillBg
+                    canvas.drawRect(rect, pillPaint)
+                }
+                canvas.restore()
+                // Subtle accent border + tiny "G" dot for GIFs so user sees animated media at a glance
+                iconPaint.color = Color.argb(120, Color.red(c.accentBg), Color.green(c.accentBg), Color.blue(c.accentBg))
+                iconPaint.strokeWidth = 1.2f * d
+                canvas.drawRoundRect(rect, 8f * d, 8f * d, iconPaint)
+                if (isGif) {
+                    pillPaint.color = 0xAA000000.toInt()
+                    canvas.drawRoundRect(RectF(rect.right - 13f * d, rect.top + 1.5f * d, rect.right - 1.5f * d, rect.top + 9.5f * d), 3f * d, 3f * d, pillPaint)
+                    boldTextPaint.color = Color.WHITE
+                    boldTextPaint.textSize = 6.5f * d
+                    canvas.drawText("G", rect.right - 7.2f * d, rect.top + 7.7f * d, boldTextPaint)
+                }
+                rx -= thumbSize + thumbGap
+            }
+            if (shown.isNotEmpty()) {
+                maxRight = rx - 2f * d
+            }
+        }
 
         // Gboard-style compact Undo button pinned to the left edge of the candidate strip
         if ((canUndo || composingPreview.isNotEmpty()) && maxRight - curX >= 110f * d) {
@@ -912,7 +965,7 @@ class PawKeyboardView @JvmOverloads constructor(
             canvas.drawText(composingPreview, curX, tb.top + 11f * d, leftTextPaint)
         }
 
-        val items = candidates.ifEmpty { listOf(composingPreview) }
+        val items = if (candidates.isNotEmpty()) candidates else if (composingPreview.isNotEmpty()) listOf(composingPreview) else emptyList()
         val centerY = tb.centerY + (if (showSubRaw) 5.5f * d else 0f)
         val chipH = 26f * d
 
@@ -1472,22 +1525,29 @@ class PawKeyboardView @JvmOverloads constructor(
             }
             MediaTab.STICKER -> {
                 val catTop = bodyTop
-                val catH = 24f * d
-                val cats = listOf("all" to "Tất cả", "love" to "💕 Tình iu", "daily" to "☀️ Hằng ngày")
-                val cw = (geo.widthPx - pad * 2f - gap * (cats.size - 1)) / cats.size
-                cats.forEachIndexed { i, (cid, label) ->
-                    val r = RectF(pad + i * (cw + gap), catTop, pad + i * (cw + gap) + cw, catTop + catH)
-                    drawerHits.add(DrawerHit("mcat:$cid", r))
-                    val active = mediaCategory == cid
-                    keyPaint.color = if (active) c.composingPillBg else c.keyBg
-                    canvas.drawRoundRect(r, 8f * d, 8f * d, keyPaint)
-                    textPaint.color = if (active) c.composingPillText else c.keyText
-                    textPaint.textSize = 11f * d
-                    canvas.drawText(label, r.centerX(), r.centerY() - (textPaint.descent() + textPaint.ascent()) * 0.5f, textPaint)
+                val catH = 22f * d
+                val rowGap = 4f * d
+                val catRows = listOf(
+                    listOf("all" to "Tất cả", "meme" to "🤣 Meme", "cat_bua" to "🐱 Mèo", "love" to "💕 Tình iu", "couple" to "💑 Đôi"),
+                    listOf("office" to "💼 Việc", "food" to "🧋 Ăn", "tet" to "🧧 Tết", "daily" to "☀️ Ngày")
+                )
+                catRows.forEachIndexed { rIdx, cats ->
+                    val cw = (geo.widthPx - pad * 2f - gap * (cats.size - 1)) / cats.size
+                    val rowTop = catTop + rIdx * (catH + rowGap)
+                    cats.forEachIndexed { i, (cid, label) ->
+                        val r = RectF(pad + i * (cw + gap), rowTop, pad + i * (cw + gap) + cw, rowTop + catH)
+                        drawerHits.add(DrawerHit("mcat:$cid", r))
+                        val active = mediaCategory == cid
+                        keyPaint.color = if (active) c.composingPillBg else c.keyBg
+                        canvas.drawRoundRect(r, 8f * d, 8f * d, keyPaint)
+                        textPaint.color = if (active) c.composingPillText else c.keyText
+                        textPaint.textSize = 10.2f * d
+                        canvas.drawText(label, r.centerX(), r.centerY() - (textPaint.descent() + textPaint.ascent()) * 0.5f, textPaint)
+                    }
                 }
 
                 val filtered = if (mediaCategory == "all") stickers else stickers.filter { it.category == mediaCategory || it.category == "custom" }
-                val gTop = catTop + catH + 6f * d
+                val gTop = catTop + catRows.size * catH + rowGap + 6f * d
                 val listBottom = bodyBottom - 32f * d
                 val cols = 3
                 val cellW = (geo.widthPx - pad * 2f - gap * (cols - 1)) / cols
@@ -1532,7 +1592,7 @@ class PawKeyboardView @JvmOverloads constructor(
             MediaTab.GIF -> {
                 val catTop = bodyTop
                 val catH = 24f * d
-                val cats = listOf("all" to "Tất cả", "love" to "💕 Tình iu", "daily" to "☀️ Hằng ngày")
+                val cats = listOf("all" to "Tất cả", "meme" to "🤣 Meme", "love" to "💕 Tình iu", "daily" to "☀️ Ngày")
                 val cw = (geo.widthPx - pad * 2f - gap * (cats.size - 1)) / cats.size
                 cats.forEachIndexed { i, (cid, label) ->
                     val r = RectF(pad + i * (cw + gap), catTop, pad + i * (cw + gap) + cw, catTop + catH)
@@ -1904,10 +1964,16 @@ class PawKeyboardView @JvmOverloads constructor(
     }
 
     private fun handleDownAt(x: Float, y: Float, geo: KeyboardGeometry) {
-        if (drawer == QuickDrawer.NONE && (candidates.isNotEmpty() || composingPreview.isNotEmpty())) {
+        if (drawer == QuickDrawer.NONE && (candidates.isNotEmpty() || composingPreview.isNotEmpty() || suggestedMedia.isNotEmpty())) {
             if (!candidateUndoRect.isEmpty && candidateUndoRect.contains(x, y)) {
                 listener?.onUndo()
                 playFeedback(isAccent = false)
+                return
+            }
+            val hitMedia = suggestedMediaRects.firstOrNull { it.second.contains(x, y) }
+            if (hitMedia != null) {
+                listener?.onSendMediaItem(hitMedia.first)
+                playFeedback(isAccent = true)
                 return
             }
             val hitCand = candidateRects.firstOrNull { it.second.contains(x, y) }

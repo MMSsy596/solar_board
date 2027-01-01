@@ -27,9 +27,8 @@ data class MediaItem(
 )
 
 /**
- * Manages Emoji categories, Kaomoji, 36 built-in expressive visual Love & Everyday Stickers
- * (zero text-heavy banners), 20 built-in animated GIF89a files (unpacked from assets/gifs/),
- * and custom imported media.
+ * Manages Emoji categories, Kaomoji, 60 built-in expressive visual Love, Everyday & Meme Trend
+ * Stickers, 36 built-in animated GIF89a files (unpacked from assets/gifs/), and custom imported media.
  */
 class MediaLibrary(private val context: Context) {
     private val prefs: SharedPreferences =
@@ -63,17 +62,43 @@ class MediaLibrary(private val context: Context) {
         prefs.edit().putString(KEY_RECENT_EMOJI, json).apply()
     }
 
-    // --- Built-in (36 Love & Everyday visual stickers) + Custom Stickers ---
+    // --- Built-in (60 vector + 60 pack PNG = 120 stickers) + Custom Stickers ---
     fun listStickers(): List<MediaItem> {
         ensureBuiltInStickers()
-        val builtIn = BUILT_IN_STICKERS.map { seed ->
-            MediaItem(seed.id, seed.label, "builtin_v3_${seed.id}.png", "image/png", isBuiltIn = true, category = seed.category)
+        ensureBuiltInPackStickers()
+        val builtInVector = BUILT_IN_STICKERS.map { seed ->
+            MediaItem(seed.id, seed.label, "builtin_v4_${seed.id}.png", "image/png", isBuiltIn = true, category = seed.category)
+        }
+        val builtInPack = BUILT_IN_PACK_STICKERS.mapNotNull { (fileName, label, category) ->
+            val targetName = "pack_$fileName"
+            val f = File(stickerDir(), targetName)
+            if (f.exists()) MediaItem("pk_${fileName.removeSuffix(".png")}", label, targetName, "image/png", isBuiltIn = true, category = category) else null
         }
         val custom = loadCustomList(KEY_CUSTOM_STICKERS, "image/png")
-        return custom + builtIn
+        return custom + builtInVector + builtInPack
     }
 
-    // --- Built-in (20 animated Love & Everyday GIFs) + Custom GIFs ---
+    private fun ensureBuiltInPackStickers() {
+        val dir = stickerDir()
+        val assets = context.applicationContext.assets
+        val validNames = BUILT_IN_PACK_STICKERS.map { "pack_${it.first}" }.toSet()
+        dir.listFiles()?.forEach { f ->
+            if (f.name.startsWith("pack_") && f.name !in validNames) f.delete()
+        }
+        for ((fileName, _, _) in BUILT_IN_PACK_STICKERS) {
+            val target = File(dir, "pack_$fileName")
+            if (target.exists() && target.length() > 100) continue
+            runCatching {
+                assets.open("stickers/$fileName").use { input ->
+                    FileOutputStream(target).use { output ->
+                        input.copyTo(output)
+                    }
+                }
+            }
+        }
+    }
+
+    // --- Built-in (36 animated Love, Everyday & Meme GIFs) + Custom GIFs ---
     fun listGifs(): List<MediaItem> {
         ensureBuiltInGifs()
         val custom = loadCustomList(KEY_CUSTOM_GIFS, "image/gif")
@@ -90,7 +115,7 @@ class MediaLibrary(private val context: Context) {
         val validNames = BUILT_IN_GIFS.map { it.first }.toSet()
         // Remove obsolete built-in GIF files while keeping custom imported gif_<uuid>.gif files
         dir.listFiles()?.forEach { f ->
-            if ((f.name.startsWith("love_") || f.name.startsWith("daily_")) && f.name !in validNames) {
+            if ((f.name.startsWith("love_") || f.name.startsWith("daily_") || f.name.startsWith("meme_")) && f.name !in validNames) {
                 f.delete()
             }
         }
@@ -189,12 +214,12 @@ class MediaLibrary(private val context: Context) {
 
     private fun ensureBuiltInStickers() {
         val dir = stickerDir()
-        // Remove legacy v1/v2 stickers so tray stays clean
+        // Remove legacy v1/v2/v3 stickers so tray stays clean
         dir.listFiles()?.forEach { f ->
-            if (f.name.startsWith("builtin_") && !f.name.startsWith("builtin_v3_")) f.delete()
+            if (f.name.startsWith("builtin_") && !f.name.startsWith("builtin_v4_")) f.delete()
         }
         for (seed in BUILT_IN_STICKERS) {
-            val f = File(dir, "builtin_v3_${seed.id}.png")
+            val f = File(dir, "builtin_v4_${seed.id}.png")
             if (f.exists() && f.length() > 100) continue
             runCatching {
                 val bmp = renderStickerBitmap(seed)
@@ -626,6 +651,197 @@ class MediaLibrary(private val context: Context) {
                 drawStar(c, p, 52f, 66f, 13f, Color.parseColor("#FFD166"))
                 drawStar(c, p, 206f, 74f, 11f, Color.parseColor("#FFD166"))
             }
+            // --- Viral Meme Trend poses ---
+            "meme_no" -> {
+                drawMiniPet(c, p, 128f, 158f, 1.06f, seed.species, bodyColor, innerColor, "pout")
+                drawMemeBadge(c, p, 128f, 54f, "KHÔNG!", "#F2485B", 24f)
+                drawAngerMark(c, p, 200f, 108f, 14f)
+            }
+            "meme_desonhe" -> {
+                drawMiniPet(c, p, 128f, 152f, 1.08f, seed.species, bodyColor, innerColor, "open")
+                p.color = Color.parseColor("#111318")
+                c.drawRoundRect(RectF(72f, 124f, 122f, 152f), 8f, 8f, p)
+                c.drawRoundRect(RectF(134f, 124f, 184f, 152f), 8f, 8f, p)
+                c.drawRect(118f, 132f, 138f, 140f, p)
+                drawMemeBadge(c, p, 128f, 54f, "ĐẾCH SỢ", "#2B3040", 22f)
+                drawStar(c, p, 206f, 118f, 12f, Color.parseColor("#FFD166"))
+            }
+            "meme_votri" -> {
+                drawMiniPet(c, p, 128f, 152f, 1.1f, seed.species, bodyColor, innerColor, "open")
+                // Big blank wide eyes
+                for (ex in listOf(102f, 154f)) {
+                    p.color = Color.WHITE; c.drawCircle(ex, 144f, 16f, p)
+                    p.style = Paint.Style.STROKE; p.strokeWidth = 3f; p.color = Color.parseColor("#2A2024"); c.drawCircle(ex, 144f, 16f, p); p.style = Paint.Style.FILL
+                    p.color = Color.parseColor("#19171C"); c.drawCircle(ex, 144f, 5.5f, p)
+                }
+                for (k in 0..2) {
+                    p.color = Color.parseColor("#9C8B7E")
+                    c.drawCircle(104f + k * 24f, 58f, 7f, p)
+                }
+            }
+            "meme_khinhbi" -> {
+                drawMiniPet(c, p, 128f, 152f, 1.1f, seed.species, bodyColor, innerColor, "pout")
+                p.color = Color.WHITE
+                c.drawOval(RectF(86f, 130f, 118f, 154f), p)
+                c.drawOval(RectF(138f, 130f, 170f, 154f), p)
+                p.color = Color.parseColor("#19171C")
+                c.drawCircle(110f, 144f, 6.5f, p)
+                c.drawCircle(162f, 144f, 6.5f, p)
+                p.color = bodyColor
+                c.drawRect(82f, 126f, 174f, 140f, p)
+                drawMemeBadge(c, p, 128f, 54f, "KHINH!", "#5D4E8C", 22f)
+            }
+            "meme_thea" -> {
+                drawMiniPet(c, p, 120f, 156f, 1.06f, seed.species, bodyColor, innerColor, "open")
+                p.color = Color.parseColor("#F25C78"); p.textSize = 54f; p.typeface = Typeface.DEFAULT_BOLD; p.textAlign = Paint.Align.CENTER
+                c.drawText("?", 202f, 88f, p)
+                drawMemeBadge(c, p, 110f, 54f, "THẾ Á?", "#E87A3E", 22f)
+            }
+            "meme_raden" -> {
+                drawMiniPet(c, p, 128f, 160f, 1.04f, seed.species, bodyColor, innerColor, "happy_closed")
+                val crown = Path().apply {
+                    moveTo(92f, 108f); lineTo(98f, 66f); lineTo(116f, 92f); lineTo(128f, 56f)
+                    lineTo(140f, 92f); lineTo(158f, 66f); lineTo(164f, 108f); close()
+                }
+                p.color = Color.parseColor("#FFD166"); c.drawPath(crown, p)
+                drawStar(c, p, 52f, 88f, 13f, Color.parseColor("#5EC2F2"))
+                drawMemeBadge(c, p, 128f, 44f, "RA DẺ", "#4D8BFF", 21f)
+            }
+            "meme_tinhieu" -> {
+                drawMiniPet(c, p, 128f, 158f, 1.04f, seed.species, bodyColor, innerColor, "wink")
+                p.style = Paint.Style.STROKE; p.strokeWidth = 6f; p.strokeCap = Paint.Cap.ROUND; p.color = Color.parseColor("#F25C78")
+                c.drawArc(RectF(162f, 42f, 224f, 104f), -70f, 85f, false, p)
+                c.drawArc(RectF(176f, 28f, 238f, 90f), -70f, 85f, false, p)
+                p.style = Paint.Style.FILL
+                drawStickerHeart(c, p, 192f, 76f, 14f, Color.parseColor("#F25C78"))
+                drawMemeBadge(c, p, 96f, 54f, "TÍN HIỆU", "#F25C78", 20f)
+            }
+            "meme_cuutui" -> {
+                drawMiniPet(c, p, 128f, 160f, 1.04f, seed.species, bodyColor, innerColor, "open")
+                drawMemeBadge(c, p, 128f, 52f, "CỨU TUI!", "#E5484D", 23f)
+                p.color = Color.parseColor("#F2485B"); p.textSize = 46f; p.typeface = Typeface.DEFAULT_BOLD; p.textAlign = Paint.Align.CENTER
+                c.drawText("!", 48f, 132f, p); c.drawText("!", 208f, 132f, p)
+            }
+            "meme_quadinh" -> {
+                drawMiniPet(c, p, 128f, 158f, 1.05f, seed.species, bodyColor, innerColor, "happy_closed")
+                drawMemeBadge(c, p, 128f, 52f, "QUÁ ĐỈNH", "#FF5C38", 22f)
+                drawStar(c, p, 52f, 108f, 14f, Color.parseColor("#FFD166"))
+                drawStar(c, p, 206f, 114f, 14f, Color.parseColor("#FF7A59"))
+            }
+            "meme_onma" -> {
+                drawMiniPet(c, p, 128f, 148f, 0.98f, seed.species, bodyColor, innerColor, "happy_closed")
+                for (fx in listOf(64f, 128f, 192f)) {
+                    val fp = Path().apply { moveTo(fx - 26f, 232f); lineTo(fx, 184f); lineTo(fx + 26f, 232f); close() }
+                    p.color = Color.parseColor("#FF7043"); c.drawPath(fp, p)
+                    val fi = Path().apply { moveTo(fx - 13f, 232f); lineTo(fx, 202f); lineTo(fx + 13f, 232f); close() }
+                    p.color = Color.parseColor("#FFD54F"); c.drawPath(fi, p)
+                }
+                drawMemeBadge(c, p, 128f, 52f, "ỔN MÀ", "#FF7043", 22f)
+            }
+            "meme_oidoioi" -> {
+                for (k in 0 until 8) {
+                    val ang = k * Math.PI / 4
+                    drawStar(c, p, (128 + Math.cos(ang) * 86).toFloat(), (148 + Math.sin(ang) * 74).toFloat(), 13f,
+                        Color.parseColor(listOf("#FFD166", "#FF7597", "#7CE0C3", "#A78BFA")[k % 4]))
+                }
+                drawMiniPet(c, p, 128f, 158f, 1.0f, seed.species, bodyColor, innerColor, "open")
+                drawMemeBadge(c, p, 128f, 50f, "ỐI DỒI ÔI", "#8B5CF6", 20f)
+            }
+            "meme_cuoideu" -> {
+                drawMiniPet(c, p, 128f, 154f, 1.1f, seed.species, bodyColor, innerColor, "wink")
+                drawStar(c, p, 54f, 70f, 12f, Color.parseColor("#FF85A6"))
+                drawMemeBadge(c, p, 128f, 52f, "HEHE", "#E06D4C", 22f)
+            }
+            "meme_batluc" -> {
+                drawMiniPet(c, p, 128f, 162f, 1.04f, seed.species, bodyColor, innerColor, "sleep")
+                p.color = bodyColor; c.drawOval(RectF(66f, 124f, 126f, 180f), p)
+                p.color = innerColor; c.drawCircle(96f, 152f, 13f, p)
+                drawMemeBadge(c, p, 128f, 52f, "BẤT LỰC", "#607D8B", 22f)
+            }
+            "meme_hetcuu" -> {
+                drawMiniPet(c, p, 128f, 168f, 1.06f, seed.species, bodyColor, innerColor, "sad")
+                drawMemeBadge(c, p, 128f, 52f, "HẾT CỨU", "#6B7280", 22f)
+                drawTearDrop(c, p, 200f, 108f, 12f, Color.parseColor("#65B7F3"))
+            }
+            "meme_deadline" -> {
+                drawMiniPet(c, p, 128f, 134f, 0.96f, seed.species, bodyColor, innerColor, "open")
+                // Laptop
+                p.color = Color.parseColor("#3B4252"); c.drawRoundRect(RectF(64f, 178f, 192f, 224f), 10f, 10f, p)
+                p.color = Color.parseColor("#88C0D0"); c.drawRoundRect(RectF(74f, 186f, 182f, 214f), 6f, 6f, p)
+                drawMemeBadge(c, p, 128f, 50f, "DEADLINE", "#E5484D", 20f)
+            }
+            "meme_chaytui" -> {
+                drawMiniPet(c, p, 128f, 128f, 0.9f, seed.species, bodyColor, innerColor, "sad")
+                p.color = Color.parseColor("#7C533E"); c.drawRoundRect(RectF(74f, 172f, 182f, 228f), 14f, 14f, p)
+                p.color = Color.parseColor("#4A3024"); c.drawRoundRect(RectF(90f, 180f, 166f, 206f), 8f, 8f, p)
+                drawTearDrop(c, p, 196f, 122f, 11f, Color.parseColor("#65B7F3"))
+                drawMemeBadge(c, p, 128f, 50f, "CHÁY TÚI", "#8D6E63", 21f)
+            }
+            "meme_lixi" -> {
+                drawMiniPet(c, p, 128f, 122f, 0.88f, seed.species, bodyColor, innerColor, "happy_closed")
+                p.color = Color.parseColor("#E63946"); c.drawRoundRect(RectF(80f, 162f, 176f, 232f), 12f, 12f, p)
+                p.style = Paint.Style.STROKE; p.strokeWidth = 5f; p.color = Color.parseColor("#FFD166"); c.drawRoundRect(RectF(80f, 162f, 176f, 232f), 12f, 12f, p); p.style = Paint.Style.FILL
+                p.color = Color.parseColor("#FFD166"); c.drawCircle(128f, 196f, 15f, p)
+                drawStickerHeart(c, p, 128f, 196f, 9f, Color.parseColor("#E63946"))
+                drawMemeBadge(c, p, 128f, 48f, "LÌ XÌ ĐÊ", "#D93848", 21f)
+            }
+            "meme_xinvia" -> {
+                p.style = Paint.Style.STROKE; p.strokeWidth = 8f; p.color = Color.parseColor("#F6B73C")
+                c.drawOval(RectF(86f, 54f, 170f, 78f), p); p.style = Paint.Style.FILL
+                drawMiniPet(c, p, 128f, 146f, 0.98f, seed.species, bodyColor, innerColor, "happy_closed")
+                p.color = bodyColor
+                c.drawOval(RectF(108f, 176f, 128f, 224f), p); c.drawOval(RectF(128f, 176f, 148f, 224f), p)
+                drawStar(c, p, 52f, 92f, 13f, Color.parseColor("#FFD166"))
+                drawStar(c, p, 206f, 92f, 13f, Color.parseColor("#FFD166"))
+                drawMemeBadge(c, p, 128f, 38f, "XIN VÍA", "#E6A222", 20f)
+            }
+            "meme_sus" -> {
+                drawMiniPet(c, p, 128f, 158f, 1.04f, seed.species, bodyColor, innerColor, "pout")
+                p.style = Paint.Style.STROKE; p.strokeWidth = 9f; p.color = Color.parseColor("#3C4658")
+                c.drawLine(146f, 166f, 188f, 208f, p)
+                p.style = Paint.Style.FILL; p.color = Color.argb(120, 170, 225, 255); c.drawCircle(116f, 142f, 30f, p)
+                p.style = Paint.Style.STROKE; p.strokeWidth = 7f; p.color = Color.parseColor("#3C4658"); c.drawCircle(116f, 142f, 30f, p); p.style = Paint.Style.FILL
+                drawMemeBadge(c, p, 128f, 52f, "ĐÁNG NGỜ", "#3C4658", 20f)
+            }
+            "meme_bonk" -> {
+                drawMiniPet(c, p, 128f, 162f, 1.02f, seed.species, bodyColor, innerColor, "open")
+                p.strokeWidth = 10f; p.color = Color.parseColor("#8B5F49"); p.style = Paint.Style.STROKE; c.drawLine(162f, 94f, 212f, 58f, p); p.style = Paint.Style.FILL
+                p.color = Color.parseColor("#F25C78"); c.drawRoundRect(RectF(126f, 68f, 182f, 110f), 12f, 12f, p)
+                drawStar(c, p, 72f, 92f, 15f, Color.parseColor("#FFD166"))
+                drawMemeBadge(c, p, 92f, 48f, "BONK!", "#F25C78", 21f)
+            }
+            "meme_slay" -> {
+                drawMiniPet(c, p, 128f, 160f, 1.04f, seed.species, bodyColor, innerColor, "wink")
+                val crown = Path().apply {
+                    moveTo(96f, 108f); lineTo(100f, 76f); lineTo(116f, 96f); lineTo(128f, 68f)
+                    lineTo(140f, 96f); lineTo(156f, 76f); lineTo(160f, 108f); close()
+                }
+                p.color = Color.parseColor("#FF7A9C"); c.drawPath(crown, p)
+                drawStar(c, p, 52f, 112f, 14f, Color.parseColor("#FFD166"))
+                drawStar(c, p, 204f, 102f, 14f, Color.parseColor("#FF7A9C"))
+                drawMemeBadge(c, p, 128f, 46f, "SLAY!", "#D9468F", 22f)
+            }
+            "meme_wait" -> {
+                drawMiniPet(c, p, 128f, 160f, 1.04f, seed.species, bodyColor, innerColor, "open")
+                drawMemeBadge(c, p, 128f, 52f, "KHOAN ĐÃ", "#F59E0B", 20f)
+                p.color = Color.parseColor("#F59E0B"); p.textSize = 44f; p.typeface = Typeface.DEFAULT_BOLD; p.textAlign = Paint.Align.CENTER
+                c.drawText("✋", 198f, 156f, p)
+            }
+            "meme_agree" -> {
+                drawMiniPet(c, p, 128f, 160f, 1.05f, seed.species, bodyColor, innerColor, "happy_closed")
+                drawMemeBadge(c, p, 128f, 52f, "CHUẨN!", "#10B981", 23f)
+                drawStar(c, p, 54f, 110f, 13f, Color.parseColor("#FFD166"))
+                drawStar(c, p, 204f, 110f, 13f, Color.parseColor("#10B981"))
+            }
+            "meme_loading" -> {
+                drawMiniPet(c, p, 128f, 164f, 1.02f, seed.species, bodyColor, innerColor, "open")
+                p.style = Paint.Style.STROKE; p.strokeWidth = 9f; p.color = Color.parseColor("#D5DCEB")
+                c.drawCircle(128f, 70f, 26f, p)
+                p.color = Color.parseColor("#6366F1")
+                c.drawArc(RectF(102f, 44f, 154f, 96f), -90f, 210f, false, p)
+                p.style = Paint.Style.FILL
+                drawMemeBadge(c, p, 128f, 216f, "TẢI NÃO...", "#6366F1", 19f)
+            }
             else -> {
                 drawMiniPet(c, p, 128f, 140f, 1.15f, seed.species, bodyColor, innerColor, "open")
             }
@@ -838,6 +1054,23 @@ class MediaLibrary(private val context: Context) {
         }
     }
 
+    private fun drawMemeBadge(c: Canvas, p: Paint, cx: Float, cy: Float, text: String, bgHex: String, textSizePx: Float) {
+        p.typeface = Typeface.DEFAULT_BOLD
+        p.textAlign = Paint.Align.CENTER
+        p.textSize = textSizePx
+        val tw = p.measureText(text)
+        val padX = 18f
+        val halfH = textSizePx * 0.85f
+        val rect = RectF(cx - tw * 0.5f - padX, cy - halfH, cx + tw * 0.5f + padX, cy + halfH)
+        p.color = Color.parseColor(bgHex)
+        c.drawRoundRect(rect, halfH, halfH, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 4f; p.color = Color.WHITE
+        c.drawRoundRect(rect, halfH, halfH, p)
+        p.style = Paint.Style.FILL; p.color = Color.WHITE
+        val base = rect.centerY() - (p.descent() + p.ascent()) * 0.5f
+        c.drawText(text, rect.centerX(), base, p)
+    }
+
     private fun drawStickerHeart(c: Canvas, p: Paint, cx: Float, cy: Float, r: Float, color: Int) {
         p.color = color
         val hp = Path().apply {
@@ -921,6 +1154,24 @@ class MediaLibrary(private val context: Context) {
         )
 
         private val BUILT_IN_GIFS = listOf(
+            // Viral Meme Trend GIFs (16)
+            Triple("meme_no.gif", "KHÔNG!", "meme"),
+            Triple("meme_sideeye.gif", "Khinh bỉ", "meme"),
+            Triple("meme_stare.gif", "Vô tri", "meme"),
+            Triple("meme_bonk.gif", "Bonk", "meme"),
+            Triple("meme_fine.gif", "Ổn mà", "meme"),
+            Triple("meme_mindblown.gif", "Ối dồi ôi", "meme"),
+            Triple("meme_panic.gif", "Cứu tui", "meme"),
+            Triple("meme_dealwithit.gif", "Đếch sợ", "meme"),
+            Triple("meme_loading.gif", "Tải não", "meme"),
+            Triple("meme_broke.gif", "Cháy túi", "meme"),
+            Triple("meme_xinvia.gif", "Xin vía", "meme"),
+            Triple("meme_fire.gif", "Quá đỉnh", "meme"),
+            Triple("meme_sus.gif", "Đáng ngờ", "meme"),
+            Triple("meme_smirk.gif", "Cười đểu", "meme"),
+            Triple("meme_facepalm.gif", "Bất lực", "meme"),
+            Triple("meme_lixi.gif", "Lì xì đê", "meme"),
+            // Love & Affection GIFs (10)
             Triple("love_hug.gif", "Ôm chặt", "love"),
             Triple("love_kiss.gif", "Hôn gió", "love"),
             Triple("love_miss.gif", "Nhớ em", "love"),
@@ -931,6 +1182,7 @@ class MediaLibrary(private val context: Context) {
             Triple("love_pat.gif", "Xoa đầu", "love"),
             Triple("love_cuddle.gif", "Đắp chăn", "love"),
             Triple("love_goodnight.gif", "Ngủ ngon", "love"),
+            // Everyday GIFs (10)
             Triple("daily_morning.gif", "Chào sáng", "daily"),
             Triple("daily_eat.gif", "Ăn cơm", "daily"),
             Triple("daily_boba.gif", "Trà sữa", "daily"),
@@ -943,7 +1195,100 @@ class MediaLibrary(private val context: Context) {
             Triple("daily_ok.gif", "Ok luôn", "daily")
         )
 
+        private val BUILT_IN_PACK_STICKERS = listOf(
+            // Pack 1: cat_bua (12)
+            Triple("cat_khinh.png", "Khinh đời", "cat_bua"),
+            Triple("cat_scream.png", "Hét thất thanh", "cat_bua"),
+            Triple("cat_judge.png", "Nhìn gì?", "cat_bua"),
+            Triple("cat_nap.png", "Ngủ trương", "cat_bua"),
+            Triple("cat_eat_fish.png", "Đớp cá", "cat_bua"),
+            Triple("cat_box.png", "Trốn nè", "cat_bua"),
+            Triple("cat_angry_hiss.png", "Xù lông", "cat_bua"),
+            Triple("cat_smug_sip.png", "Húp trà", "cat_bua"),
+            Triple("cat_blep.png", "Lè lưỡi", "cat_bua"),
+            Triple("cat_cry_dramatic.png", "Khóc lụt", "cat_bua"),
+            Triple("cat_rich.png", "Hoàng thượng", "cat_bua"),
+            Triple("cat_wave.png", "Gọi boss", "cat_bua"),
+            // Pack 2: office (12)
+            Triple("off_ot.png", "Tăng ca", "office"),
+            Triple("off_salary.png", "Về lương!", "office"),
+            Triple("off_tired_laptop.png", "Gục phím", "office"),
+            Triple("off_coffee_iv.png", "Cần cafe", "office"),
+            Triple("off_ok_boss.png", "Dạ sếp!", "office"),
+            Triple("off_meeting.png", "Đang họp", "office"),
+            Triple("off_leave.png", "Xin nghỉ", "office"),
+            Triple("off_done.png", "Xong việc!", "office"),
+            Triple("off_deadline.png", "Deadline!", "office"),
+            Triple("off_weekend.png", "Cuối tuần!", "office"),
+            Triple("off_monday.png", "Thứ hai...", "office"),
+            Triple("off_sleep_desk.png", "Ngủ gật", "office"),
+            // Pack 3: tet (12)
+            Triple("tet_lixi.png", "Lì xì đê!", "tet"),
+            Triple("tet_chucmung.png", "Chúc Tết!", "tet"),
+            Triple("tet_tiendao.png", "Tiền vô!", "tet"),
+            Triple("tet_banhchung.png", "Bánh chưng", "tet"),
+            Triple("tet_hoa_dao.png", "Hoa đào", "tet"),
+            Triple("tet_hoa_mai.png", "Hoa mai", "tet"),
+            Triple("tet_phao.png", "Pháo hoa", "tet"),
+            Triple("tet_denlong.png", "Đèn lồng", "tet"),
+            Triple("tet_xin_via.png", "Xin vía", "tet"),
+            Triple("tet_sinh_nhat.png", "Sinh nhật!", "tet"),
+            Triple("tet_noel.png", "Noel vui!", "tet"),
+            Triple("tet_party.png", "Quẩy lên!", "tet"),
+            // Pack 4: couple (12)
+            Triple("cp_goodnight.png", "Ngủ ngoan", "couple"),
+            Triple("cp_miss_u.png", "Nhớ quá", "couple"),
+            Triple("cp_hold_hand.png", "Nắm tay", "couple"),
+            Triple("cp_couple_tea.png", "Uống chung", "couple"),
+            Triple("cp_hug_tight.png", "Ôm trọn", "couple"),
+            Triple("cp_kiss_spam.png", "Chụt chụt", "couple"),
+            Triple("cp_movie.png", "Xem phim", "couple"),
+            Triple("cp_anniv.png", "Kỷ niệm!", "couple"),
+            Triple("cp_promise.png", "Móc ngoéo", "couple"),
+            Triple("cp_carry.png", "Chở đi chơi", "couple"),
+            Triple("cp_flower_you.png", "Tặng bé", "couple"),
+            Triple("cp_forever.png", "Mãi bên nhau", "couple"),
+            // Pack 5: food (12)
+            Triple("fd_trasua.png", "Trà sữa!", "food"),
+            Triple("fd_pho.png", "Làm tô phở", "food"),
+            Triple("fd_banhmi.png", "Bánh mì!", "food"),
+            Triple("fd_lau.png", "Đi ăn lẩu", "food"),
+            Triple("fd_nuong.png", "Đồ nướng", "food"),
+            Triple("fd_ga_ran.png", "Gà rán", "food"),
+            Triple("fd_pizza.png", "Pizza đê!", "food"),
+            Triple("fd_kem.png", "Ăn kem", "food"),
+            Triple("fd_nuoc_ngot.png", "Cụng ly!", "food"),
+            Triple("fd_no_cang.png", "No căng", "food"),
+            Triple("fd_them.png", "Thèm quá", "food"),
+            Triple("fd_tra_da.png", "Trà đá!", "food")
+        )
+
         private val BUILT_IN_STICKERS = listOf(
+            // Viral Meme Trend Stickers (24)
+            StickerSeed("m_no", "KHÔNG!", "meme", "#FFE7E7", "#FFFFFF", "#FFB0C8", "cat", "meme_no"),
+            StickerSeed("m_desonhe", "Đếch sợ nhé", "meme", "#E7F0FC", "#232530", "#FFA4BE", "cat", "meme_desonhe"),
+            StickerSeed("m_votri", "Vô tri", "meme", "#FFF4E6", "#E39A50", "#FFF0DC", "shiba", "meme_votri"),
+            StickerSeed("m_khinhbi", "Khinh bỉ", "meme", "#F1EEF8", "#262833", "#FFA4BE", "cat", "meme_khinhbi"),
+            StickerSeed("m_thea", "Thế á?", "meme", "#FFF0E2", "#E39A50", "#FFEAD0", "shiba", "meme_thea"),
+            StickerSeed("m_raden", "Ra dẻ", "meme", "#E8F0FF", "#8B5F49", "#E6C8B0", "bear", "meme_raden"),
+            StickerSeed("m_tinhieu", "Ra tín hiệu", "meme", "#FFE6F0", "#FFFFFF", "#FFB2C9", "bunny", "meme_tinhieu"),
+            StickerSeed("m_cuutui", "Cứu tui", "meme", "#E6F8E8", "#70BA78", "#B4E6B8", "frog", "meme_cuutui"),
+            StickerSeed("m_quadinh", "Quá đỉnh", "meme", "#FFEFE2", "#E07D4C", "#FFF1E3", "fox", "meme_quadinh"),
+            StickerSeed("m_onma", "Ổn mà", "meme", "#FFF0D8", "#E5A055", "#FFF2DF", "shiba", "meme_onma"),
+            StickerSeed("m_oidoioi", "Ối dồi ôi", "meme", "#F4EBFF", "#FFFFFF", "#FFB2C9", "bunny", "meme_oidoioi"),
+            StickerSeed("m_cuoideu", "Cười đểu", "meme", "#FFF1EA", "#E07D4C", "#FFF1E3", "fox", "meme_cuoideu"),
+            StickerSeed("m_batluc", "Bất lực", "meme", "#ECEFF1", "#8B5F49", "#E6C8B0", "bear", "meme_batluc"),
+            StickerSeed("m_hetcuu", "Hết cứu", "meme", "#EFEFF4", "#8FA4BE", "#DCE6F2", "cat", "meme_hetcuu"),
+            StickerSeed("m_deadline", "Deadline", "meme", "#FFECEC", "#22232B", "#FFA4BE", "cat", "meme_deadline"),
+            StickerSeed("m_chaytui", "Cháy túi", "meme", "#F4EFEA", "#9B6F57", "#ECD0B8", "bear", "meme_chaytui"),
+            StickerSeed("m_lixi", "Lì xì đê", "meme", "#FFF4DF", "#FFFFFF", "#FFB2C9", "cat", "meme_lixi"),
+            StickerSeed("m_xinvia", "Xin vía", "meme", "#FFF8E0", "#FFFFFF", "#FFB2C9", "cat", "meme_xinvia"),
+            StickerSeed("m_sus", "Đáng ngờ", "meme", "#E8EDF5", "#8FA4BE", "#DCE6F2", "cat", "meme_sus"),
+            StickerSeed("m_bonk", "Bonk", "meme", "#FFF1DF", "#E39A50", "#FFF0DC", "shiba", "meme_bonk"),
+            StickerSeed("m_slay", "Slay", "meme", "#FDE8F3", "#E07D4C", "#FFF1E3", "fox", "meme_slay"),
+            StickerSeed("m_wait", "Khoan đã", "meme", "#FFF6DC", "#FFFFFF", "#FFB2C9", "bunny", "meme_wait"),
+            StickerSeed("m_agree", "Chuẩn luôn", "meme", "#E3F7EF", "#70BA78", "#B4E6B8", "frog", "meme_agree"),
+            StickerSeed("m_loading", "Tải não...", "meme", "#EEF2F8", "#FFFFFF", "#FFB2C9", "cat", "meme_loading"),
             // Love & affection (18)
             StickerSeed("om", "Ôm chặt", "love", "#FFE6EF", "#22232B", "#FFA4BE", "cat", "hug"),
             StickerSeed("honma", "Hôn má", "love", "#FCE4EE", "#FFFFFF", "#FFA4BE", "cat", "kiss_cheek"),

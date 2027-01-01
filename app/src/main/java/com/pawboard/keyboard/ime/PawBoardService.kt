@@ -32,6 +32,7 @@ import com.pawboard.keyboard.data.ClipboardStore
 import com.pawboard.keyboard.data.ImageClip
 import com.pawboard.keyboard.data.MediaItem
 import com.pawboard.keyboard.data.MediaLibrary
+import com.pawboard.keyboard.data.MediaSuggester
 import com.pawboard.keyboard.data.ScreenshotFetchResult
 import com.pawboard.keyboard.data.TextShortcutStore
 import com.pawboard.keyboard.engine.CjkDictionaryLoader
@@ -61,6 +62,9 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
     private var currentConfig: KeyboardConfig = KeyboardConfig()
     private lateinit var composer: InputComposer
     private val undoStack = UndoStack()
+    @Volatile private var cachedStickers: List<MediaItem> = emptyList()
+    @Volatile private var cachedGifs: List<MediaItem> = emptyList()
+    private var recentContext: String = ""
 
     private var isSensitiveField = false
     private var isNumericField = false
@@ -147,6 +151,7 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         if (!restarting) {
             composer.reset()
             undoStack.clear()
+            recentContext = ""
         }
         editorSyncPending = true
         freshAfterCursorMove = true
@@ -160,6 +165,7 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         keyboardView?.setEnterLabel(resolveEnterLabel(info))
         keyboardView?.setComposingState("", emptyList())
         keyboardView?.setCanUndo(undoStack.canUndo)
+        keyboardView?.setSuggestedMedia(emptyList())
         updateAutoShift(info)
         keyboardView?.post { keyboardView?.triggerWelcomeGreeting() }
         if (currentConfig.typing.captureClipboardHistory) {
@@ -187,7 +193,9 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
             composer.reset()
         }
         undoStack.clear()
+        recentContext = ""
         keyboardView?.setCanUndo(false)
+        keyboardView?.setSuggestedMedia(emptyList())
         super.onFinishInput()
     }
 
@@ -263,9 +271,11 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         val action = composer.processTextKey(text)
         if (!isSensitiveField && action.commitText.isNotEmpty()) {
             undoStack.recordInsert(action.commitText)
+            appendRecentContext(action.commitText)
         }
         applyOutputAction(action, wasComposing)
         keyboardView?.setCanUndo(undoStack.canUndo)
+        updateMediaSuggestions(action.composingText)
     }
 
     override fun onSpace() {
@@ -305,6 +315,7 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
             } else {
                 undoStack.recordInsert(action.commitText)
             }
+            appendRecentContext(action.commitText)
         }
         if (wasComposing && ic != null &&
             (mode == InputMode.VI_TELEX || mode == InputMode.EN_QWERTY || mode == InputMode.KO_HANGUL) &&
@@ -322,6 +333,7 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
             applyOutputAction(action, wasComposing)
         }
         keyboardView?.setCanUndo(undoStack.canUndo)
+        updateMediaSuggestions("")
         updateAutoShift(currentInputEditorInfo)
     }
 
@@ -450,8 +462,10 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         ic.endBatchEdit()
         freshAfterCursorMove = true
         editorSyncPending = true
+        recentContext = ""
         keyboardView?.setComposingState("", emptyList())
         keyboardView?.setCanUndo(undoStack.canUndo)
+        keyboardView?.setSuggestedMedia(emptyList())
     }
 
     override fun onEnter() {
@@ -477,7 +491,9 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         freshAfterCursorMove = true
         editorSyncPending = true
         lastKeystrokeMs = 0L
+        recentContext = ""
         keyboardView?.setComposingState("", emptyList())
+        keyboardView?.setSuggestedMedia(emptyList())
 
         val info = currentInputEditorInfo
         val imeAction = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
@@ -496,9 +512,11 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         val action = composer.selectCandidate(candidate)
         if (!isSensitiveField && action.commitText.isNotEmpty()) {
             undoStack.recordInsert(action.commitText)
+            appendRecentContext(action.commitText)
         }
         applyOutputAction(action)
         keyboardView?.setCanUndo(undoStack.canUndo)
+        updateMediaSuggestions(action.composingText)
     }
 
     override fun onLanguageSwitched(nextMode: InputMode) {
@@ -738,6 +756,8 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
     override fun onSendMediaItem(item: MediaItem) {
         val file = mediaLibrary.getMediaFile(item) ?: return
         sendImageViaCommitContent(file, item.mimeType, item.label)
+        recentContext = ""
+        keyboardView?.setSuggestedMedia(emptyList())
     }
 
     override fun onGlideTrail(points: List<GlideDecoder.Point>, keys: List<KeyRect>) {
@@ -975,10 +995,33 @@ class PawBoardService : InputMethodService(), KeyboardActionListener {
         val recents = mediaLibrary.getRecentEmojis()
         val stickers = mediaLibrary.listStickers()
         val gifs = mediaLibrary.listGifs()
+        cachedStickers = stickers
+        cachedGifs = gifs
         mainHandler.post {
             keyboardView?.setClipboardData(texts, images)
             keyboardView?.setMediaData(recents, stickers, gifs)
         }
+    }
+
+    private fun appendRecentContext(text: String) {
+        val merged = "$recentContext $text".trim()
+        val words = merged.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        recentContext = words.takeLast(3).joinToString(" ").takeLast(64)
+    }
+
+    private fun updateMediaSuggestions(composingWord: String = composer.composingText) {
+        if (!currentConfig.typing.suggestMediaOnType || isSensitiveField || isNumericField) {
+            keyboardView?.setSuggestedMedia(emptyList())
+            return
+        }
+        val items = MediaSuggester.suggestItems(
+            composingWord = composingWord,
+            recentTextBeforeCursor = recentContext,
+            stickers = cachedStickers,
+            gifs = cachedGifs,
+            limit = 2
+        )
+        keyboardView?.setSuggestedMedia(items)
     }
 
     private fun showToast(msg: String) {

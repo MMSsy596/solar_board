@@ -228,15 +228,28 @@ class FullFeaturesTest {
     }
 
     @Test
-    fun builtInGifsAssetPackHas20ValidGifFiles() {
+    fun builtInGifsAssetPackHas36ValidGifFiles() {
         val dir = java.io.File("src/main/assets/gifs")
         val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".gif") } ?: emptyArray()
-        assertEquals("Expected 20 animated GIF assets", 20, files.size)
+        assertEquals("Expected 36 animated GIF assets (16 meme + 10 love + 10 daily)", 36, files.size)
         for (f in files) {
             val bytes = f.readBytes()
             assertTrue("${f.name} is unexpectedly tiny", bytes.size > 1000)
             val header = String(bytes, 0, 6, Charsets.US_ASCII)
             assertTrue("${f.name} has invalid GIF header: $header", header == "GIF89a" || header == "GIF87a")
+        }
+    }
+
+    @Test
+    fun builtInStickerPackAssetsHave60ValidPngs() {
+        val dir = java.io.File("src/main/assets/stickers")
+        val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".png") } ?: emptyArray()
+        assertEquals("Expected 60 bundled pack PNG stickers across 5 packs", 60, files.size)
+        val pngMagic = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+        for (f in files) {
+            val bytes = f.readBytes()
+            assertTrue("${f.name} is unexpectedly tiny", bytes.size > 1000)
+            assertTrue("${f.name} has invalid PNG header", bytes.copyOfRange(0, 8).contentEquals(pngMagic))
         }
     }
 

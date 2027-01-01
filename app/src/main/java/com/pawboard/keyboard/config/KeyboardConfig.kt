@@ -147,7 +147,8 @@ data class TypingConfig(
     val captureClipboardHistory: Boolean = true,
     val modernTonePlacement: Boolean = false,
     val stopDiacriticsForNonVietnamese: Boolean = true,
-    val glideTypingEnabled: Boolean = true
+    val glideTypingEnabled: Boolean = true,
+    val suggestMediaOnType: Boolean = true
 )
 
 data class KeyboardConfig(

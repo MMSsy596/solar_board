@@ -148,7 +148,8 @@ object ConfigJsonCodec {
         "captureClipboardHistory" to Value.Bool(t.captureClipboardHistory),
         "modernTonePlacement" to Value.Bool(t.modernTonePlacement),
         "stopDiacriticsForNonVietnamese" to Value.Bool(t.stopDiacriticsForNonVietnamese),
-        "glideTypingEnabled" to Value.Bool(t.glideTypingEnabled)
+        "glideTypingEnabled" to Value.Bool(t.glideTypingEnabled),
+        "suggestMediaOnType" to Value.Bool(t.suggestMediaOnType)
     ))
 
     private fun decodeColors(node: Value?, d: ThemeColors, warnings: MutableList<String>): ThemeColors {
@@ -255,7 +256,8 @@ object ConfigJsonCodec {
             captureClipboardHistory = obj.readBool("captureClipboardHistory", d.captureClipboardHistory, warnings),
             modernTonePlacement = obj.readBool("modernTonePlacement", d.modernTonePlacement, warnings),
             stopDiacriticsForNonVietnamese = obj.readBool("stopDiacriticsForNonVietnamese", d.stopDiacriticsForNonVietnamese, warnings),
-            glideTypingEnabled = obj.readBool("glideTypingEnabled", d.glideTypingEnabled, warnings)
+            glideTypingEnabled = obj.readBool("glideTypingEnabled", d.glideTypingEnabled, warnings),
+            suggestMediaOnType = obj.readBool("suggestMediaOnType", d.suggestMediaOnType, warnings)
         )
     }
 

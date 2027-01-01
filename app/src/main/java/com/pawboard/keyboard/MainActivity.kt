@@ -52,6 +52,7 @@ import com.pawboard.keyboard.data.FullBackupCodec
 import com.pawboard.keyboard.data.ImageClip
 import com.pawboard.keyboard.data.MediaItem
 import com.pawboard.keyboard.data.MediaLibrary
+import com.pawboard.keyboard.data.MediaSuggester
 import com.pawboard.keyboard.data.ScreenshotFetchResult
 import com.pawboard.keyboard.data.TextShortcutStore
 import com.pawboard.keyboard.engine.CjkDictionaryLoader
@@ -92,6 +93,9 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
     private lateinit var previewComposer: InputComposer
     private val previewUndoStack = UndoStack()
     private var lastComposingLen = 0
+    private var previewRecentContext = ""
+    private var previewStickers: List<MediaItem> = emptyList()
+    private var previewGifs: List<MediaItem> = emptyList()
     private var internalPreviewEdit = false
     private var isCheckingUpdate = false
     private var isDownloadingUpdate = false
@@ -301,8 +305,10 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
 
     private fun pushPreviewData() {
         if (!::previewKeyboard.isInitialized) return
+        previewStickers = mediaLibrary.listStickers()
+        previewGifs = mediaLibrary.listGifs()
         previewKeyboard.setClipboardData(clipboardStore.loadTextClips(), clipboardStore.loadImageClips())
-        previewKeyboard.setMediaData(mediaLibrary.getRecentEmojis(), mediaLibrary.listStickers(), mediaLibrary.listGifs())
+        previewKeyboard.setMediaData(mediaLibrary.getRecentEmojis(), previewStickers, previewGifs)
     }
 
     private fun buildRootView(): View {
@@ -677,6 +683,10 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
             },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)).apply { bottomMargin = dp(8) }
         )
+        addSwitch("Gợi ý Sticker / GIF meme khi gõ từ khóa (ôm, nhớ, không, vô tri...)", t.suggestMediaOnType) { v ->
+            commitConfig(config.copy(typing = config.typing.copy(suggestMediaOnType = v)))
+            if (!v) previewKeyboard.setSuggestedMedia(emptyList())
+        }
         addSwitch("Ngừng bỏ dấu với từ không phải tiếng Việt (hello, code, solar, fast...)", t.stopDiacriticsForNonVietnamese) { v ->
             previewComposer.stopDiacriticsForNonVietnamese = v
             commitConfig(config.copy(typing = config.typing.copy(stopDiacriticsForNonVietnamese = v)))
@@ -1334,12 +1344,26 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
             if (action.commitText.isNotEmpty()) {
                 editable.insert(pos, action.commitText)
                 pos += action.commitText.length
+                val merged = "$previewRecentContext ${action.commitText}".trim()
+                previewRecentContext = merged.split(Regex("\\s+")).filter { it.isNotEmpty() }.takeLast(3).joinToString(" ").takeLast(64)
             }
             if (action.composingText.isNotEmpty()) {
                 editable.insert(pos, action.composingText)
                 lastComposingLen = action.composingText.length
             }
             previewKeyboard.setComposingState(action.previewLabel.ifEmpty { action.composingText }, action.candidates)
+            if (config.typing.suggestMediaOnType) {
+                val items = MediaSuggester.suggestItems(
+                    composingWord = action.composingText,
+                    recentTextBeforeCursor = previewRecentContext,
+                    stickers = previewStickers,
+                    gifs = previewGifs,
+                    limit = 2
+                )
+                previewKeyboard.setSuggestedMedia(items)
+            } else {
+                previewKeyboard.setSuggestedMedia(emptyList())
+            }
         } finally {
             internalPreviewEdit = false
         }
