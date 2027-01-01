@@ -1,8 +1,8 @@
 {
-  "versionCode": 21,
-  "versionName": "0.6.4",
+  "versionCode": 22,
+  "versionName": "0.6.5",
   "apkUrl": "https://drive.usercontent.google.com/download?id=1QMrEem5C72ElL4BZdgsxQkgrsN2SVHCn&export=download&confirm=t",
-  "sha256": "087559a7d841fa8e7e7601ae922c72ccca21a5c055f4d1dad8ea056eea7662ce",
-  "sizeBytes": 7765799,
-  "changelog": "SolarBoard v0.6.4 (Kho Meme & Sticker Trend khổng lồ — 156 mẫu offline!): (1) Thêm 16 GIF meme trend động (KHÔNG!, Khinh bỉ, Vô tri, Bonk, Ổn mà, Ối dồi ôi, Cứu tui, Đếch sợ, Tải não, Cháy túi, Xin vía, Quá đỉnh, Đáng ngờ, Cười đểu, Bất lực, Lì xì đê — nâng tổng 36 GIF); (2) Thêm 24 sticker meme + 5 bộ sticker mới (🐱 Mèo bựa, 💼 Công sở, 🧧 Tết & Lễ, 💑 Cặp đôi, 🧋 Ăn uống — nâng tổng 120 sticker nền trong suốt với thanh lọc 2 hàng 9 tab gọn đẹp); (3) Tự gợi ý Sticker/GIF ngay trên mép phải thanh gợi ý khi đang gõ (chạm 1 phát gửi ngay, mặc định BẬT, không gợi ý trong ô mật khẩu); 79/79 unit test pass."
+  "sha256": "ab038d91527532ed47cd2644a30b5fa74f4994f93c9f628e88668f0a215630df",
+  "sizeBytes": 7766851,
+  "changelog": "SolarBoard v0.6.5: (1) Sửa triệt để trình cập nhật — luôn kiểm tra đồng thời GitHub raw và Google Drive mirror rồi chọn versionCode cao nhất, không bao giờ bị cache CDN 5 phút làm kẹt bản cũ nữa; (2) Bao gồm toàn bộ kho Meme & Sticker Trend v0.6.4 (120 sticker nền trong suốt + 36 GIF meme/tình iu/hằng ngày động + tự gợi ý Sticker/GIF khi gõ); 80/80 unit test pass."
 }

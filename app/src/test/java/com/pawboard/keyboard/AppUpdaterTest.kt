@@ -1,5 +1,7 @@
 package com.pawboard.keyboard
 
+import com.pawboard.keyboard.update.UpdateCheckResult
+import com.pawboard.keyboard.update.UpdateManifest
 import com.pawboard.keyboard.update.UpdateManifestCodec
 import com.pawboard.keyboard.update.UpdatePromptPolicy
 import org.junit.Assert.assertEquals
@@ -80,5 +82,23 @@ class AppUpdaterTest {
         assertTrue(UpdatePromptPolicy.shouldAutoPrompt(13L, 12L, 13L, now - UpdatePromptPolicy.SKIP_VERSION_COOLDOWN_MS, now))
         // Even if version 13 was just deferred, a newer version 14 prompts immediately!
         assertTrue(UpdatePromptPolicy.shouldAutoPrompt(14L, 12L, 13L, now - 10_000L, now))
+    }
+
+    @Test
+    fun picksNewestVersionAcrossStaleCdnAndDriveMirrors() {
+        val v20 = UpdateCheckResult.UpToDate("0.6.3", 20L)
+        val v21 = UpdateCheckResult.Available(UpdateManifest(21L, "0.6.4", "https://example.com/21.apk"), 20L)
+        val v22 = UpdateCheckResult.Available(UpdateManifest(22L, "0.6.5", "https://example.com/22.apk"), 20L)
+        val errPrimary = UpdateCheckResult.Failed("timeout")
+        val errFallback = UpdateCheckResult.Failed("offline")
+
+        // Stale GitHub UpToDate + fresh Drive Available -> picks Drive!
+        assertEquals(v21, UpdateManifestCodec.pickBestResult(listOf(v20, v21)))
+        // Both Available -> picks highest versionCode!
+        assertEquals(v22, UpdateManifestCodec.pickBestResult(listOf(v21, v22)))
+        // Primary failed + fallback UpToDate -> returns UpToDate!
+        assertEquals(v20, UpdateManifestCodec.pickBestResult(listOf(errPrimary, v20)))
+        // Both failed -> preserves primary failure!
+        assertEquals(errPrimary, UpdateManifestCodec.pickBestResult(listOf(errPrimary, errFallback)))
     }
 }

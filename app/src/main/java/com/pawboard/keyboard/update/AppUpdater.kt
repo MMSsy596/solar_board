@@ -139,6 +139,21 @@ object UpdateManifestCodec {
         if (cleanExpected.isEmpty()) return true
         return cleanExpected == actualHex.trim().lowercase(Locale.US)
     }
+
+    /**
+     * Merges results from multiple manifest mirrors (e.g., GitHub raw CDN + Google Drive)
+     * and always picks the highest available versionCode so a stale CDN cache can never
+     * hide a newer release.
+     */
+    fun pickBestResult(results: List<UpdateCheckResult>): UpdateCheckResult {
+        require(results.isNotEmpty()) { "results must not be empty" }
+        val newestAvailable = results
+            .filterIsInstance<UpdateCheckResult.Available>()
+            .maxByOrNull { it.manifest.versionCode }
+        if (newestAvailable != null) return newestAvailable
+        results.firstOrNull { it is UpdateCheckResult.UpToDate }?.let { return it }
+        return results.first()
+    }
 }
 
 class AppUpdater(private val context: Context) {
@@ -230,13 +245,14 @@ class AppUpdater(private val context: Context) {
         markChecked(nowMs)
 
         val primary = fetchManifest(UpdateManifestCodec.cacheBustManifestUrl(targetUrl, nowMs), currentCode, currentName)
-        if (primary !is UpdateCheckResult.Failed || overrideUrl != null || targetUrl != DEFAULT_MANIFEST_URL) {
+        if (overrideUrl != null || targetUrl != DEFAULT_MANIFEST_URL) {
             return primary
         }
-        // Fallback to permanent Drive mirror manifest if GitHub raw is temporarily unreachable
+        // Always compare GitHub raw (Fastly CDN caches up to 5 min) against the permanent Drive
+        // mirror and pick the highest versionCode so stale CDN cache never hides a new release.
         val fallbackUrl = "https://drive.usercontent.google.com/download?id=$LEGACY_DRIVE_MANIFEST_ID&export=download&confirm=t"
         val fallback = fetchManifest(fallbackUrl, currentCode, currentName)
-        return if (fallback !is UpdateCheckResult.Failed) fallback else primary
+        return UpdateManifestCodec.pickBestResult(listOf(primary, fallback))
     }
 
     private fun fetchManifest(url: String, currentCode: Long, currentName: String): UpdateCheckResult {
