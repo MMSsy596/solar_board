@@ -241,10 +241,10 @@ class FullFeaturesTest {
     }
 
     @Test
-    fun builtInStickerPackAssetsHave60ValidPngs() {
+    fun builtInStickerPackAssetsHave120ValidPngs() {
         val dir = java.io.File("src/main/assets/stickers")
         val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".png") } ?: emptyArray()
-        assertEquals("Expected 60 bundled pack PNG stickers across 5 packs", 60, files.size)
+        assertEquals("Expected 120 bundled pack PNG stickers across 10 packs", 120, files.size)
         val pngMagic = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
         for (f in files) {
             val bytes = f.readBytes()

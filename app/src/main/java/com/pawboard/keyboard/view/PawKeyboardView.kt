@@ -133,6 +133,12 @@ class PawKeyboardView @JvmOverloads constructor(
     private val drawerHits = mutableListOf<DrawerHit>()
     private var drawerScrollY: Float = 0f
     private var drawerMaxScrollY: Float = 0f
+    private var stickerCatScrollX: Float = 0f
+    private var stickerCatMaxScrollX: Float = 0f
+    private val stickerCatStripRect = RectF()
+    private var drawerCatStripTouch: Boolean = false
+    private var drawerTouchDownX: Float = 0f
+    private var drawerTouchLastX: Float = 0f
     private var drawerTouchDownY: Float = 0f
     private var drawerTouchLastY: Float = 0f
     private var drawerDragging: Boolean = false
@@ -1525,29 +1531,57 @@ class PawKeyboardView @JvmOverloads constructor(
             }
             MediaTab.STICKER -> {
                 val catTop = bodyTop
-                val catH = 22f * d
-                val rowGap = 4f * d
-                val catRows = listOf(
-                    listOf("all" to "Tất cả", "meme" to "🤣 Meme", "cat_bua" to "🐱 Mèo", "love" to "💕 Tình iu", "couple" to "💑 Đôi"),
-                    listOf("office" to "💼 Việc", "food" to "🧋 Ăn", "tet" to "🧧 Tết", "daily" to "☀️ Ngày")
+                val catH = 26f * d
+                val cats = listOf(
+                    "all" to "Tất cả",
+                    "meme" to "🤣 Meme",
+                    "meme_cn" to "🐼 Bựa TQ",
+                    "meme_cat" to "😹 Mèo meme",
+                    "meme_dog" to "🐶 Chó",
+                    "meme_bear" to "🐻 Gấu",
+                    "meme_human" to "🧍 Người",
+                    "cat_bua" to "🐱 Mèo bựa",
+                    "love" to "💕 Tình iu",
+                    "couple" to "💑 Đôi",
+                    "office" to "💼 Việc",
+                    "food" to "🧋 Ăn",
+                    "tet" to "🧧 Tết",
+                    "daily" to "☀️ Ngày"
                 )
-                catRows.forEachIndexed { rIdx, cats ->
-                    val cw = (geo.widthPx - pad * 2f - gap * (cats.size - 1)) / cats.size
-                    val rowTop = catTop + rIdx * (catH + rowGap)
-                    cats.forEachIndexed { i, (cid, label) ->
-                        val r = RectF(pad + i * (cw + gap), rowTop, pad + i * (cw + gap) + cw, rowTop + catH)
-                        drawerHits.add(DrawerHit("mcat:$cid", r))
+                stickerCatStripRect.set(pad, catTop, geo.widthPx - pad, catTop + catH)
+                textPaint.textSize = 11f * d
+                var totalW = 0f
+                val pillWidths = FloatArray(cats.size) { i ->
+                    val w = maxOf(52f * d, textPaint.measureText(cats[i].second) + 18f * d)
+                    totalW += w + if (i > 0) gap else 0f
+                    w
+                }
+                stickerCatMaxScrollX = (totalW - stickerCatStripRect.width()).coerceAtLeast(0f)
+                stickerCatScrollX = stickerCatScrollX.coerceIn(0f, stickerCatMaxScrollX)
+
+                canvas.save()
+                canvas.clipRect(stickerCatStripRect)
+                var px = stickerCatStripRect.left - stickerCatScrollX
+                cats.forEachIndexed { i, (cid, label) ->
+                    val pw = pillWidths[i]
+                    val r = RectF(px, catTop, px + pw, catTop + catH)
+                    if (r.right > stickerCatStripRect.left && r.left < stickerCatStripRect.right) {
+                        val hitLeft = maxOf(r.left, stickerCatStripRect.left)
+                        val hitRight = minOf(r.right, stickerCatStripRect.right)
+                        drawerHits.add(DrawerHit("mcat:$cid", RectF(hitLeft, r.top, hitRight, r.bottom)))
                         val active = mediaCategory == cid
                         keyPaint.color = if (active) c.composingPillBg else c.keyBg
-                        canvas.drawRoundRect(r, 8f * d, 8f * d, keyPaint)
+                        canvas.drawRoundRect(r, 10f * d, 10f * d, keyPaint)
                         textPaint.color = if (active) c.composingPillText else c.keyText
-                        textPaint.textSize = 10.2f * d
+                        textPaint.textSize = 10.6f * d
                         canvas.drawText(label, r.centerX(), r.centerY() - (textPaint.descent() + textPaint.ascent()) * 0.5f, textPaint)
                     }
+                    px += pw + gap
                 }
+                canvas.restore()
 
                 val filtered = if (mediaCategory == "all") stickers else stickers.filter { it.category == mediaCategory || it.category == "custom" }
-                val gTop = catTop + catRows.size * catH + rowGap + 6f * d
+                val gTop = catTop + catH + 6f * d
                 val listBottom = bodyBottom - 32f * d
                 val cols = 3
                 val cellW = (geo.widthPx - pad * 2f - gap * (cols - 1)) / cols
@@ -1739,9 +1773,13 @@ class PawKeyboardView @JvmOverloads constructor(
             MotionEvent.ACTION_DOWN -> {
                 activePointerId = event.getPointerId(0)
                 if (drawer != QuickDrawer.NONE) {
+                    drawerTouchDownX = event.x
+                    drawerTouchLastX = event.x
                     drawerTouchDownY = event.y
                     drawerTouchLastY = event.y
                     drawerDragging = false
+                    drawerCatStripTouch = drawer == QuickDrawer.MEDIA && mediaTab == MediaTab.STICKER &&
+                        stickerCatStripRect.contains(event.x, event.y)
                 }
                 handleDownAt(event.x, event.y, geo)
                 return true
@@ -1787,6 +1825,18 @@ class PawKeyboardView @JvmOverloads constructor(
                 val d = resources.displayMetrics.density
 
                 if (drawer == QuickDrawer.CLIPBOARD || drawer == QuickDrawer.MEDIA) {
+                    if (drawerCatStripTouch) {
+                        val dx = x - drawerTouchLastX
+                        drawerTouchLastX = x
+                        if (abs(x - drawerTouchDownX) > 6f * d) {
+                            drawerDragging = true
+                        }
+                        if (drawerDragging && stickerCatMaxScrollX > 0f) {
+                            stickerCatScrollX = (stickerCatScrollX - dx).coerceIn(0f, stickerCatMaxScrollX)
+                            invalidate()
+                        }
+                        return true
+                    }
                     val dy = y - drawerTouchLastY
                     drawerTouchLastY = y
                     if (abs(y - drawerTouchDownY) > 8f * d) {
@@ -1947,6 +1997,7 @@ class PawKeyboardView @JvmOverloads constructor(
                     touchingPet = false
                     petRubTriggered = false
                     drawerDragging = false
+                    drawerCatStripTouch = false
                     activePointerId = MotionEvent.INVALID_POINTER_ID
                     shiftPointerId = MotionEvent.INVALID_POINTER_ID
                     if (chordShiftActive && !capsLock) {
@@ -2139,6 +2190,7 @@ class PawKeyboardView @JvmOverloads constructor(
         spaceSwiped = false
         bsSwipedWord = false
         longPressTriggered = false
+        drawerCatStripTouch = false
         activePointerId = MotionEvent.INVALID_POINTER_ID
         if (chordShiftActive && shiftPointerId == MotionEvent.INVALID_POINTER_ID && !capsLock) {
             chordShiftActive = false

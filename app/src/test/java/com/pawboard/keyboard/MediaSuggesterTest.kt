@@ -44,6 +44,17 @@ class MediaSuggesterTest {
         assertTrue(MediaSuggester.suggestIds("phở").contains("pk_fd_pho"))
         assertTrue(MediaSuggester.suggestIds("lẩu").contains("pk_fd_lau"))
         assertTrue(MediaSuggester.suggestIds("pizza").contains("pk_fd_pizza"))
+        // 5 new meme packs (CN biaoqing, cat, dog, bear, human)
+        assertTrue(MediaSuggester.suggestIds("biaoqing").contains("pk_mcn_smug"))
+        assertTrue(MediaSuggester.suggestIds("", "cạn lời").contains("pk_mcn_speechless"))
+        assertTrue(MediaSuggester.suggestIds("", "tức điên").contains("pk_mcn_rage"))
+        assertTrue(MediaSuggester.suggestIds("", "bay hồn").contains("pk_mcn_soul"))
+        assertTrue(MediaSuggester.suggestIds("popcat").contains("pk_mcat_pop"))
+        assertTrue(MediaSuggester.suggestIds("cheems").contains("pk_mdog_buff"))
+        assertTrue(MediaSuggester.suggestIds("capybara").contains("pk_mbear_capy"))
+        assertTrue(MediaSuggester.suggestIds("", "trầm cảm").contains("pk_mbear_depress"))
+        assertTrue(MediaSuggester.suggestIds("", "nổ não").contains("pk_mhum_mindblown"))
+        assertTrue(MediaSuggester.suggestIds("", "toang rồi").contains("pk_mhum_sweat"))
         assertTrue(MediaSuggester.suggestIds("unrelatedxyz").isEmpty())
     }
 

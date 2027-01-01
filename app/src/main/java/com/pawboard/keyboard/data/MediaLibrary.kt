@@ -56,7 +56,7 @@ class MediaLibrary(private val context: Context) {
         prefs.edit().putString(KEY_RECENT_EMOJI, json).apply()
     }
 
-    // --- Built-in (60 studio built-in PNG + 60 pack PNG = 120 stickers) + Custom Stickers ---
+    // --- Built-in (60 studio built-in PNG + 120 pack PNG = 180 stickers) + Custom Stickers ---
     fun listStickers(): List<MediaItem> {
         ensureBuiltInStickers()
         ensureBuiltInPackStickers()
@@ -247,7 +247,7 @@ class MediaLibrary(private val context: Context) {
         private const val KEY_CUSTOM_GIFS = "custom_gifs"
         private const val KEY_PACK_ASSETS_VERSION = "pack_assets_version"
         private const val KEY_GIF_ASSETS_VERSION = "gif_assets_version"
-        private const val MEDIA_ASSETS_VERSION = 5
+        private const val MEDIA_ASSETS_VERSION = 6
         private const val MAX_CUSTOM_ITEMS = 40
 
         private val DEFAULT_RECENT_EMOJI = listOf(
@@ -421,7 +421,72 @@ class MediaLibrary(private val context: Context) {
             Triple("fd_nuoc_ngot.png", "Cụng ly!", "food"),
             Triple("fd_no_cang.png", "No căng", "food"),
             Triple("fd_them.png", "Thèm quá", "food"),
-            Triple("fd_tra_da.png", "Trà đá!", "food")
+            Triple("fd_tra_da.png", "Trà đá!", "food"),
+            // Pack 6: meme_cn — Chinese Biaoqing / Panda-head memes (12)
+            Triple("mcn_smug.png", "Cười đểu TQ", "meme_cn"),
+            Triple("mcn_crylaugh.png", "Cười xỉu", "meme_cn"),
+            Triple("mcn_awkward.png", "Ngại ghê", "meme_cn"),
+            Triple("mcn_rage.png", "Tức điên!", "meme_cn"),
+            Triple("mcn_sideeye.png", "Liếc xéo", "meme_cn"),
+            Triple("mcn_love.png", "Thả tim", "meme_cn"),
+            Triple("mcn_speechless.png", "Cạn lời", "meme_cn"),
+            Triple("mcn_boss.png", "Đỉnh nóc", "meme_cn"),
+            Triple("mcn_beg.png", "Xin đấy", "meme_cn"),
+            Triple("mcn_thumb.png", "Tuyệt vời", "meme_cn"),
+            Triple("mcn_soul.png", "Bay hồn", "meme_cn"),
+            Triple("mcn_shock.png", "Gì cơ?!", "meme_cn"),
+            // Pack 7: meme_cat — Viral Cat memes (12)
+            Triple("mcat_huh.png", "Hả?!", "meme_cat"),
+            Triple("mcat_crythumb.png", "Ổn mà", "meme_cat"),
+            Triple("mcat_yell.png", "Cãi nhau!", "meme_cat"),
+            Triple("mcat_vibe.png", "Quẩy đi", "meme_cat"),
+            Triple("mcat_pop.png", "Pop cat!", "meme_cat"),
+            Triple("mcat_polite.png", "Dạ vâng", "meme_cat"),
+            Triple("mcat_gasp.png", "Trời ơi!", "meme_cat"),
+            Triple("mcat_loaf.png", "Ổ bánh mì", "meme_cat"),
+            Triple("mcat_sideeye.png", "Khinh mèo", "meme_cat"),
+            Triple("mcat_evil.png", "Hehehe", "meme_cat"),
+            Triple("mcat_slam.png", "Đập bàn!", "meme_cat"),
+            Triple("mcat_melt.png", "Mê quá", "meme_cat"),
+            // Pack 8: meme_dog — Doge / Cheems / Husky / Corgi memes (12)
+            Triple("mdog_buff.png", "Mạnh mẽ", "meme_dog"),
+            Triple("mdog_cheems.png", "Huhu Cheems", "meme_dog"),
+            Triple("mdog_sideeye.png", "Nghi lắm", "meme_dog"),
+            Triple("mdog_polite.png", "Ngoan lắm", "meme_dog"),
+            Triple("mdog_sus.png", "Thế à?", "meme_dog"),
+            Triple("mdog_happy.png", "Vui quá!", "meme_dog"),
+            Triple("mdog_fine.png", "Ổn áp", "meme_dog"),
+            Triple("mdog_howl.png", "Aooo!", "meme_dog"),
+            Triple("mdog_judge.png", "Gì vậy?", "meme_dog"),
+            Triple("mdog_derp.png", "Ngáo", "meme_dog"),
+            Triple("mdog_cool.png", "Ngầu lòi", "meme_dog"),
+            Triple("mdog_pray.png", "Xin lỗi", "meme_dog"),
+            // Pack 9: meme_bear — Bear / Panda / Capybara memes (12)
+            Triple("mbear_capy.png", "Capybara chill", "meme_bear"),
+            Triple("mbear_panic.png", "Hoảng!", "meme_bear"),
+            Triple("mbear_sleep.png", "Ngủ tiếp", "meme_bear"),
+            Triple("mbear_depress.png", "Trầm cảm", "meme_bear"),
+            Triple("mbear_hug.png", "Ôm cái", "meme_bear"),
+            Triple("mbear_tea.png", "Hóng drama", "meme_bear"),
+            Triple("mbear_angry.png", "Đủ rồi!", "meme_bear"),
+            Triple("mbear_rich.png", "Đại gia", "meme_bear"),
+            Triple("mbear_cry.png", "Khóc lụt gấu", "meme_bear"),
+            Triple("mbear_smirk.png", "Biết hết", "meme_bear"),
+            Triple("mbear_shock.png", "Úi chà!", "meme_bear"),
+            Triple("mbear_shy.png", "Xấu hổ", "meme_bear"),
+            // Pack 10: meme_human — Chibi Human reaction memes (12)
+            Triple("mhum_mindblown.png", "Nổ não!", "meme_human"),
+            Triple("mhum_facepalm.png", "Bó tay", "meme_human"),
+            Triple("mhum_crythumb.png", "Ổn mà người", "meme_human"),
+            Triple("mhum_sideeye.png", "Liếc nhẹ", "meme_human"),
+            Triple("mhum_ok.png", "Chuẩn!", "meme_human"),
+            Triple("mhum_sweat.png", "Toang rồi", "meme_human"),
+            Triple("mhum_cool.png", "Quá ngầu", "meme_human"),
+            Triple("mhum_tea.png", "Uống trà", "meme_human"),
+            Triple("mhum_shock.png", "Sốc quá!", "meme_human"),
+            Triple("mhum_cheer.png", "Đỉnh!", "meme_human"),
+            Triple("mhum_sigh.png", "Mệt xỉu", "meme_human"),
+            Triple("mhum_pray.png", "Quỳ lạy", "meme_human")
         )
 
         private val BUILT_IN_STICKERS = listOf(
