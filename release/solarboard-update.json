@@ -1,8 +1,8 @@
 {
-  "versionCode": 24,
-  "versionName": "0.6.7",
+  "versionCode": 25,
+  "versionName": "0.6.8",
   "apkUrl": "https://drive.usercontent.google.com/download?id=1QMrEem5C72ElL4BZdgsxQkgrsN2SVHCn&export=download&confirm=t",
-  "sha256": "b94c21ed0ee408331823071db1731c6e65bb903d4acf10d37ee78f97f5c64c73",
-  "sizeBytes": 13998528,
-  "changelog": "SolarBoard v0.6.7: Tổng hợp thêm 5 bộ Meme mới (60 sticker, chỉ +418 KB → tổng cộng 180 sticker + 36 GIF = 216 item!) — (1) 🐼 Bựa Trung Quốc / Panda-head Biaoqing (12); (2) 😹 Mèo meme viral (12); (3) 🐶 Chó Doge/Cheems/Husky (12); (4) 🐻 Gấu/Panda/Capybara chill (12); (5) 🧍 Người chibi reaction (12); (6) Nâng cấp thanh tab Sticker thành 1 hàng cuộn ngang mượt mà 14 tab (tăng thêm +22dp chiều cao lưới sticker); (7) Bổ sung từ khóa tự gợi ý cho cả 5 bộ meme mới trong MediaSuggester & bump MEDIA_ASSETS_VERSION=6 tự đồng bộ cache; 81/81 unit test pass."
+  "sha256": "c9a2ec3348001e9745dbd35aecb7bfe0b696f3a695c86e5abe2c7b5c722ca485",
+  "sizeBytes": 14218512,
+  "changelog": "SolarBoard v0.6.8: Nâng cấp 3 bộ meme lên tranh vẽ tay AI cực xịn (36 sticker, tổng 72 sticker AI chất lượng LINE/Zalo/WeChat!) — (1) 🐼 Bựa TQ / Panda-head Biaoqing (12): troll chỉ tay, cười ra nước mắt, cười gượng đổ mồ hôi, tức đỏ mặt, liếc xéo, bắn tim, cạn lời, kính râm đại ca, xin đấy, 2 like, bay hồn, sốc há hốc; (2) 😹 Mèo Meme viral (12): huh? cat, crying thumbs-up, chỉ tay cãi nhau, quẩy nghe nhạc, pop cat, polite cat, che miệng sốc, ổ bánh mì, liếc khinh, cười lăn, đập bàn, tan chảy; (3) 🐶 Chó Meme (12): Swole Doge cơ bắp, Cheems khóc, Doge liếc, Golden ngoan, Husky nghi ngờ, Corgi nhảy, This is Fine, Husky hú, Chihuahua phán xét, Pug ngáo, Doge kính râm, cún xin lỗi; (4) Bump MEDIA_ASSETS_VERSION=7 tự động cập nhật bộ mới; 81/81 unit test pass."
 }

@@ -247,7 +247,7 @@ class MediaLibrary(private val context: Context) {
         private const val KEY_CUSTOM_GIFS = "custom_gifs"
         private const val KEY_PACK_ASSETS_VERSION = "pack_assets_version"
         private const val KEY_GIF_ASSETS_VERSION = "gif_assets_version"
-        private const val MEDIA_ASSETS_VERSION = 6
+        private const val MEDIA_ASSETS_VERSION = 7
         private const val MAX_CUSTOM_ITEMS = 40
 
         private val DEFAULT_RECENT_EMOJI = listOf(
