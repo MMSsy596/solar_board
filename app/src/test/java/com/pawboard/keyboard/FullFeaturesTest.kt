@@ -254,6 +254,19 @@ class FullFeaturesTest {
     }
 
     @Test
+    fun builtInStudioStickersAssetsHave60ValidPngs() {
+        val dir = java.io.File("src/main/assets/stickers_builtin")
+        val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".png") } ?: emptyArray()
+        assertEquals("Expected 60 bundled built-in studio PNG stickers (meme + love + daily)", 60, files.size)
+        val pngMagic = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+        for (f in files) {
+            val bytes = f.readBytes()
+            assertTrue("${f.name} is unexpectedly tiny", bytes.size > 1000)
+            assertTrue("${f.name} has invalid PNG header", bytes.copyOfRange(0, 8).contentEquals(pngMagic))
+        }
+    }
+
+    @Test
     fun mascotPoseRoundTripsAndDefaultsCleanlyForLegacyBackup() {
         for (pose in com.pawboard.keyboard.config.MascotPose.entries) {
             val cfg = KeyboardConfig().copy(mascot = KeyboardConfig().mascot.copy(pose = pose))
