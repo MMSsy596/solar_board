@@ -890,8 +890,8 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
                         if (!isAuto) {
                             showUpdateDialog(
                                 AlertDialog.Builder(this)
-                                    .setTitle("Đang ở bản mới nhất")
-                                    .setMessage("SolarBoard v${result.currentVersionName} (code ${result.currentVersionCode}) là phiên bản mới nhất.")
+                                    .setTitle("Chưa tìm thấy bản mới hơn")
+                                    .setMessage("Bạn đang dùng SolarBoard v${result.currentVersionName} (code ${result.currentVersionCode}).")
                                     .setPositiveButton("OK", null)
                             )
                         }
@@ -1014,7 +1014,8 @@ class MainActivity : AppCompatActivity(), KeyboardActionListener {
                             AlertDialog.Builder(this)
                                 .setTitle("Cập nhật thất bại")
                                 .setMessage(res.reason)
-                                .setPositiveButton("Đóng", null)
+                                .setPositiveButton("Kiểm tra lại") { _, _ -> startUpdateCheck(isAuto = false) }
+                                .setNegativeButton("Đóng", null)
                         )
                     }
                 }

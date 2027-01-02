@@ -1,8 +1,8 @@
 {
-  "versionCode": 25,
-  "versionName": "0.6.8",
-  "apkUrl": "https://drive.usercontent.google.com/download?id=1QMrEem5C72ElL4BZdgsxQkgrsN2SVHCn&export=download&confirm=t",
-  "sha256": "c9a2ec3348001e9745dbd35aecb7bfe0b696f3a695c86e5abe2c7b5c722ca485",
-  "sizeBytes": 14218512,
-  "changelog": "SolarBoard v0.6.8: Nâng cấp 3 bộ meme lên tranh vẽ tay AI cực xịn (36 sticker, tổng 72 sticker AI chất lượng LINE/Zalo/WeChat!) — (1) 🐼 Bựa TQ / Panda-head Biaoqing (12): troll chỉ tay, cười ra nước mắt, cười gượng đổ mồ hôi, tức đỏ mặt, liếc xéo, bắn tim, cạn lời, kính râm đại ca, xin đấy, 2 like, bay hồn, sốc há hốc; (2) 😹 Mèo Meme viral (12): huh? cat, crying thumbs-up, chỉ tay cãi nhau, quẩy nghe nhạc, pop cat, polite cat, che miệng sốc, ổ bánh mì, liếc khinh, cười lăn, đập bàn, tan chảy; (3) 🐶 Chó Meme (12): Swole Doge cơ bắp, Cheems khóc, Doge liếc, Golden ngoan, Husky nghi ngờ, Corgi nhảy, This is Fine, Husky hú, Chihuahua phán xét, Pug ngáo, Doge kính râm, cún xin lỗi; (4) Bump MEDIA_ASSETS_VERSION=7 tự động cập nhật bộ mới; 81/81 unit test pass."
+  "versionCode": 26,
+  "versionName": "0.6.9",
+  "apkUrl": "https://drive.usercontent.google.com/download?id=1LyCPmg9CZNE1UhqWTzn5XXK3cRzzPbo8&export=download&confirm=t",
+  "sha256": "572622b758e6f6f59d0ab84d42198c3ab13497207e8b1046d57f7a634c3d6755",
+  "sizeBytes": 14223592,
+  "changelog": "SolarBoard v0.6.9: Gia cố toàn diện trình cập nhật + URL APK riêng cho từng phiên bản — (1) Kiểm tra song song 2 mirror (timeout chung 10s, retry 1 lần khi lỗi mạng tạm thời/503, chặn nếu 2 mirror cùng versionCode nhưng lệch metadata); (2) Bắt buộc SHA-256 đủ 64 ký tự hex, kiểm tra Content-Length, dung lượng, ZIP magic, packageName, versionCode > bản cài và khớp versionCode/versionName trong APK; (3) Tệp tạm riêng cho từng lượt tải (không xóa APK đang cài/tải), thêm nút 'Kiểm tra lại' khi tải lỗi; (4) Từ bản này mỗi phiên bản dùng ID file Drive riêng biệt không ghi đè APK cũ; (5) Siết release.yml checkout đúng tag và fail closed nếu thiếu keystore bí mật; 95/95 unit test pass."
 }

@@ -11,11 +11,8 @@ import androidx.core.content.FileProvider
 import com.pawboard.keyboard.config.MinimalJson
 import com.pawboard.keyboard.config.MinimalJson.Value
 import java.io.File
-import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
-import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.Callable
 
 data class UpdateManifest(
     val versionCode: Long,
@@ -71,11 +68,8 @@ object UpdateManifestCodec {
     private val DRIVE_FILE_PATH_REGEX = Regex("""drive\.google\.com/file/d/([a-zA-Z0-9_-]{10,})""")
     private val DRIVE_ID_PARAM_REGEX = Regex("""[?&]id=([a-zA-Z0-9_-]{10,})""")
 
-    fun cacheBustManifestUrl(url: String, nowMs: Long): String {
-        if (!url.contains("raw.githubusercontent.com", ignoreCase = true)) return url
-        val sep = if (url.contains('?')) '&' else '?'
-        return "${url}${sep}t=$nowMs"
-    }
+    fun cacheBustManifestUrl(url: String, nowMs: Long): String =
+        UpdateTransport.freshUrl(url, nowMs)
 
     fun extractDriveFileId(raw: String): String? {
         val trimmed = raw.trim()
@@ -111,15 +105,23 @@ object UpdateManifestCodec {
             return Result.failure(IllegalArgumentException("Manifest JSON không hợp lệ: ${e.message}"))
         } ?: return Result.failure(IllegalArgumentException("Manifest phải là JSON object."))
 
-        val versionCode = (obj.map["versionCode"] as? Value.Num)?.value?.toLong()
-            ?: return Result.failure(IllegalArgumentException("Thiếu trường versionCode."))
+        val versionCode = (obj.map["versionCode"] as? Value.Num)?.value
+            ?.takeIf { it > 0 && it <= 9_007_199_254_740_991.0 && it % 1.0 == 0.0 }?.toLong()
+            ?: return Result.failure(IllegalArgumentException("versionCode không hợp lệ."))
         val versionName = (obj.map["versionName"] as? Value.Str)?.value?.trim().orEmpty()
             .ifEmpty { return Result.failure(IllegalArgumentException("Thiếu trường versionName.")) }
         val rawApkUrl = (obj.map["apkUrl"] as? Value.Str)?.value?.trim().orEmpty()
         val normalizedApk = normalizeHttpsDownloadUrl(rawApkUrl)
             ?: return Result.failure(IllegalArgumentException("apkUrl phải là liên kết HTTPS hoặc Google Drive hợp lệ."))
         val sha256 = (obj.map["sha256"] as? Value.Str)?.value?.trim()?.lowercase(Locale.US).orEmpty()
-        val sizeBytes = (obj.map["sizeBytes"] as? Value.Num)?.value?.toLong()?.coerceAtLeast(0L) ?: 0L
+        if (!UpdateTransport.validSha(sha256)) {
+            return Result.failure(IllegalArgumentException("Thiếu hoặc sai định dạng SHA-256."))
+        }
+        val sizeBytes = if ("sizeBytes" !in obj.map) 0L else {
+            (obj.map["sizeBytes"] as? Value.Num)?.value
+                ?.takeIf { it >= 0 && it <= 9_007_199_254_740_991.0 && it % 1.0 == 0.0 }?.toLong()
+                ?: return Result.failure(IllegalArgumentException("sizeBytes không hợp lệ."))
+        }
         val changelog = (obj.map["changelog"] as? Value.Str)?.value?.trim().orEmpty()
 
         return Result.success(
@@ -134,29 +136,33 @@ object UpdateManifestCodec {
         )
     }
 
-    fun isSha256Match(expected: String, actualHex: String): Boolean {
-        val cleanExpected = expected.trim().lowercase(Locale.US)
-        if (cleanExpected.isEmpty()) return true
-        return cleanExpected == actualHex.trim().lowercase(Locale.US)
-    }
+    fun isSha256Match(expected: String, actualHex: String): Boolean =
+        UpdateTransport.matches(expected.trim(), actualHex.trim())
 
-    /**
-     * Merges results from multiple manifest mirrors (e.g., GitHub raw CDN + Google Drive)
-     * and always picks the highest available versionCode so a stale CDN cache can never
-     * hide a newer release.
-     */
     fun pickBestResult(results: List<UpdateCheckResult>): UpdateCheckResult {
         require(results.isNotEmpty()) { "results must not be empty" }
-        val newestAvailable = results
-            .filterIsInstance<UpdateCheckResult.Available>()
-            .maxByOrNull { it.manifest.versionCode }
-        if (newestAvailable != null) return newestAvailable
+        val offers = results.filterIsInstance<UpdateCheckResult.Available>()
+        val newest = offers.maxByOrNull { it.manifest.versionCode }
+        if (newest != null) {
+            val a = newest.manifest
+            for (offer in offers) {
+                val b = offer.manifest
+                if (a.versionCode != b.versionCode) continue
+                if (!a.sha256.equals(b.sha256, ignoreCase = true) || a.versionName != b.versionName ||
+                    (a.sizeBytes > 0 && b.sizeBytes > 0 && a.sizeBytes != b.sizeBytes)
+                ) {
+                    return UpdateCheckResult.Failed("Hai nguồn cập nhật mâu thuẫn ở bản ${a.versionCode}. Hãy kiểm tra lại sau.")
+                }
+            }
+            return newest
+        }
         results.firstOrNull { it is UpdateCheckResult.UpToDate }?.let { return it }
         return results.first()
     }
 }
 
 class AppUpdater(private val context: Context) {
+    private val transport = UpdateTransport()
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -208,8 +214,14 @@ class AppUpdater(private val context: Context) {
 
     fun updatesDir(): File = File(context.applicationContext.cacheDir, "updates").apply { if (!exists()) mkdirs() }
 
-    fun clearCachedApks() {
-        updatesDir().listFiles()?.forEach { it.delete() }
+    // A manifest check must never delete an active transfer or a file held by the installer.
+    private fun pruneOldDownloads(dir: File) {
+        val cutoff = System.currentTimeMillis() - 24L * 60 * 60 * 1000
+        dir.listFiles()?.forEach { file ->
+            if (file.name.startsWith("solarboard-update") && file.lastModified() in 1L until cutoff) {
+                file.delete()
+            }
+        }
     }
 
     fun shouldAutoCheck(nowMs: Long = System.currentTimeMillis()): Boolean {
@@ -238,45 +250,38 @@ class AppUpdater(private val context: Context) {
     }
 
     fun checkForUpdate(overrideUrl: String? = null): UpdateCheckResult {
-        val targetUrl = UpdateManifestCodec.normalizeHttpsDownloadUrl(overrideUrl ?: getManifestUrl())
-            ?: return UpdateCheckResult.Failed("Link cập nhật không hợp lệ (chỉ hỗ trợ HTTPS / Google Drive).")
-        val (currentCode, currentName) = getCurrentVersion()
-        val nowMs = System.currentTimeMillis()
-        markChecked(nowMs)
-
-        val primary = fetchManifest(UpdateManifestCodec.cacheBustManifestUrl(targetUrl, nowMs), currentCode, currentName)
-        if (overrideUrl != null || targetUrl != DEFAULT_MANIFEST_URL) {
-            return primary
+        val target = UpdateManifestCodec.normalizeHttpsDownloadUrl(overrideUrl ?: getManifestUrl())
+            ?: return UpdateCheckResult.Failed("Link cập nhật không hợp lệ.")
+        val (code, name) = getCurrentVersion()
+        if (code <= 0) return UpdateCheckResult.Failed("Không đọc được phiên bản đang cài.")
+        val urls = manifestSources(target, overrideUrl != null)
+        val tasks = urls.map { url ->
+            Callable<UpdateCheckResult> {
+                try {
+                    val parsed = UpdateManifestCodec.parseManifest(transport.manifest(url)).getOrThrow()
+                    if (parsed.versionCode > code) UpdateCheckResult.Available(parsed, code)
+                    else UpdateCheckResult.UpToDate(name, code)
+                } catch (e: Exception) {
+                    UpdateCheckResult.Failed(e.message ?: "Không đọc được manifest.")
+                }
+            }
         }
-        // Always compare GitHub raw (Fastly CDN caches up to 5 min) against the permanent Drive
-        // mirror and pick the highest versionCode so stale CDN cache never hides a new release.
-        val fallbackUrl = "https://drive.usercontent.google.com/download?id=$LEGACY_DRIVE_MANIFEST_ID&export=download&confirm=t"
-        val fallback = fetchManifest(fallbackUrl, currentCode, currentName)
-        return UpdateManifestCodec.pickBestResult(listOf(primary, fallback))
-    }
-
-    private fun fetchManifest(url: String, currentCode: Long, currentName: String): UpdateCheckResult {
         return try {
-            val conn = openWithRedirects(url)
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                conn.disconnect()
-                return UpdateCheckResult.Failed("Máy chủ trả về mã lỗi HTTP $code.")
-            }
-            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            conn.disconnect()
-
-            val parsed = UpdateManifestCodec.parseManifest(body).getOrElse {
-                return UpdateCheckResult.Failed(it.message ?: "Không đọc được manifest cập nhật.")
-            }
-            if (parsed.versionCode > currentCode) {
-                UpdateCheckResult.Available(parsed, currentCode)
-            } else {
-                clearCachedApks()
-                UpdateCheckResult.UpToDate(currentName, currentCode)
-            }
+            val results = UpdateTransport.parallel(
+                tasks, UpdateTransport.CHECK_MS,
+                UpdateCheckResult.Failed("Hết thời gian chờ manifest.")
+            )
+            val best = UpdateManifestCodec.pickBestResult(results)
+            // Do not start the success cooldown for a failed or partial check.
+            if (overrideUrl == null && best !is UpdateCheckResult.Failed &&
+                results.none { it is UpdateCheckResult.Failed }
+            ) markChecked()
+            best
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            UpdateCheckResult.Failed("Đã hủy kiểm tra.")
         } catch (e: Exception) {
-            UpdateCheckResult.Failed("Không kiểm tra được cập nhật: ${e.message}")
+            UpdateCheckResult.Failed(e.message ?: "Không kiểm tra được cập nhật.")
         }
     }
 
@@ -284,70 +289,44 @@ class AppUpdater(private val context: Context) {
         manifest: UpdateManifest,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
     ): DownloadResult {
-        val apkUrl = UpdateManifestCodec.normalizeHttpsDownloadUrl(manifest.apkUrl)
+        val url = UpdateManifestCodec.normalizeHttpsDownloadUrl(manifest.apkUrl)
             ?: return DownloadResult.Failed("Link APK không hợp lệ.")
-        clearCachedApks()
-        val partFile = File(updatesDir(), "solarboard-update.apk.part")
-        val finalFile = File(updatesDir(), "solarboard-update.apk")
-
+        val part = try {
+            val dir = updatesDir()
+            pruneOldDownloads(dir)
+            File.createTempFile("solarboard-update-", ".part", dir)
+        } catch (e: Exception) {
+            return DownloadResult.Failed("Không tạo được tệp tạm: ${e.message}")
+        }
+        val apk = File(part.parentFile, part.nameWithoutExtension + ".apk")
+        var renamed = false
+        var ready = false
         return try {
-            val conn = openWithRedirects(apkUrl)
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                conn.disconnect()
-                return DownloadResult.Failed("Tải APK thất bại (HTTP $code).")
-            }
-            val contentType = conn.contentType.orEmpty().lowercase(Locale.US)
-            if (contentType.contains("text/html")) {
-                conn.disconnect()
-                return DownloadResult.Failed("Link tải trả về trang HTML thay vì file APK. Hãy kiểm tra link GitHub Release hoặc quyền chia sẻ Drive.")
-            }
-            val total = conn.contentLengthLong.takeIf { it > 0L } ?: manifest.sizeBytes
-            val digest = MessageDigest.getInstance("SHA-256")
-            var downloaded = 0L
-
-            conn.inputStream.use { input ->
-                FileOutputStream(partFile).use { output ->
-                    val buf = ByteArray(16 * 1024)
-                    while (true) {
-                        val read = input.read(buf)
-                        if (read <= 0) break
-                        output.write(buf, 0, read)
-                        digest.update(buf, 0, read)
-                        downloaded += read
-                        onProgress(downloaded, total)
-                    }
-                    output.flush()
-                }
-            }
-            conn.disconnect()
-
-            if (!hasZipMagicBytes(partFile)) {
-                partFile.delete()
-                return DownloadResult.Failed("Tệp tải về không phải APK hợp lệ (có thể Drive trả về trang HTML riêng tư).")
-            }
-            val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
-            if (!UpdateManifestCodec.isSha256Match(manifest.sha256, actualSha)) {
-                partFile.delete()
-                return DownloadResult.Failed("Kiểm tra SHA-256 thất bại — tệp có thể bị lỗi hoặc thay đổi.")
-            }
-
-            // Validate archive package name matches ours before launching system installer
-            val archiveInfo = context.packageManager.getPackageArchiveInfo(partFile.absolutePath, PackageManager.GET_META_DATA)
-            if (archiveInfo == null || archiveInfo.packageName != context.packageName) {
-                partFile.delete()
+            transport.apk(url, part, manifest.sizeBytes, manifest.sha256) { n, total -> onProgress(n, total) }
+            if (!hasZipMagicBytes(part)) return DownloadResult.Failed("Tệp tải về không phải APK.")
+            if (apk.exists() || !part.renameTo(apk)) return DownloadResult.Failed("Không lưu được APK.")
+            renamed = true
+            val archive = context.packageManager.getPackageArchiveInfo(apk.absolutePath, PackageManager.GET_META_DATA)
+            if (archive == null || archive.packageName != context.packageName) {
                 return DownloadResult.Failed("APK không đúng package '${context.packageName}'.")
             }
-
-            if (finalFile.exists()) finalFile.delete()
-            if (!partFile.renameTo(finalFile)) {
-                partFile.copyTo(finalFile, overwrite = true)
-                partFile.delete()
+            val archiveCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                archive.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                archive.versionCode.toLong()
             }
-            DownloadResult.Ready(finalFile)
+            val installed = getCurrentVersion().first
+            if (!matchesRelease(manifest, archiveCode, archive.versionName, installed)) {
+                return DownloadResult.Failed("Phiên bản APK không khớp hoặc đã cài. Hãy kiểm tra lại.")
+            }
+            ready = true
+            DownloadResult.Ready(apk)
         } catch (e: Exception) {
-            partFile.delete()
             DownloadResult.Failed("Lỗi tải APK: ${e.message}")
+        } finally {
+            if (renamed && !ready) apk.delete()
+            part.delete()
         }
     }
 
@@ -362,31 +341,6 @@ class AppUpdater(private val context: Context) {
         }
     }
 
-    private fun openWithRedirects(startUrl: String): HttpURLConnection {
-        var current = startUrl
-        repeat(6) {
-            require(current.startsWith("https://", ignoreCase = true)) { "Chỉ hỗ trợ kết nối HTTPS an toàn." }
-            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = false
-                connectTimeout = 15_000
-                readTimeout = 25_000
-                requestMethod = "GET"
-                useCaches = false
-                setRequestProperty("Cache-Control", "no-cache")
-                setRequestProperty("User-Agent", "SolarBoard-Updater/1.0")
-            }
-            val code = conn.responseCode
-            if (code in listOf(301, 302, 303, 307, 308)) {
-                val loc = conn.getHeaderField("Location") ?: return conn
-                conn.disconnect()
-                current = if (loc.startsWith("http", ignoreCase = true)) loc else URL(URL(current), loc).toString()
-            } else {
-                return conn
-            }
-        }
-        throw IllegalStateException("Quá nhiều lần chuyển hướng HTTP.")
-    }
-
     private fun hasZipMagicBytes(file: File): Boolean {
         if (!file.exists() || file.length() < 64) return false
         return runCatching {
@@ -398,6 +352,15 @@ class AppUpdater(private val context: Context) {
     }
 
     companion object {
+        internal fun manifestSources(url: String, explicit: Boolean): List<String> {
+            if (explicit || url != DEFAULT_MANIFEST_URL) return listOf(url)
+            val drive = "https://drive.usercontent.google.com/download?id=$LEGACY_DRIVE_MANIFEST_ID&export=download&confirm=t"
+            return listOf(url, drive)
+        }
+
+        internal fun matchesRelease(m: UpdateManifest, code: Long, name: String?, installed: Long): Boolean =
+            installed > 0 && code > installed && code == m.versionCode && name == m.versionName
+
         private const val PREFS_NAME = "pawboard_updater"
         private const val KEY_MANIFEST_URL = "manifest_url"
         private const val KEY_LAST_CHECKED_AT_MS = "last_checked_at_ms"
