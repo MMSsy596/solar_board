@@ -100,7 +100,7 @@ class MediaLibrary(private val context: Context) {
         }
     }
 
-    // --- Built-in (36 animated Love, Everyday & Meme GIFs) + Custom GIFs ---
+    // --- Built-in (48 animated Love, Everyday & Meme GIFs) + Custom GIFs ---
     fun listGifs(): List<MediaItem> {
         ensureBuiltInGifs()
         val custom = loadCustomList(KEY_CUSTOM_GIFS, "image/gif")
@@ -247,7 +247,7 @@ class MediaLibrary(private val context: Context) {
         private const val KEY_CUSTOM_GIFS = "custom_gifs"
         private const val KEY_PACK_ASSETS_VERSION = "pack_assets_version"
         private const val KEY_GIF_ASSETS_VERSION = "gif_assets_version"
-        private const val MEDIA_ASSETS_VERSION = 7
+        private const val MEDIA_ASSETS_VERSION = 8
         private const val MAX_CUSTOM_ITEMS = 40
 
         private val DEFAULT_RECENT_EMOJI = listOf(
@@ -332,6 +332,18 @@ class MediaLibrary(private val context: Context) {
             Triple("meme_smirk.gif", "Cười đểu", "meme"),
             Triple("meme_facepalm.gif", "Bất lực", "meme"),
             Triple("meme_lixi.gif", "Lì xì đê", "meme"),
+            // New Viral Meme & Biaoqing GIFs (11)
+            Triple("meme_troll.gif", "Cười đểu TQ", "meme"),
+            Triple("meme_crylaugh.gif", "Cười xỉu TQ", "meme"),
+            Triple("meme_rage.gif", "Tức điên!", "meme"),
+            Triple("meme_soul.gif", "Bay hồn", "meme"),
+            Triple("meme_huh.gif", "Hả?!", "meme"),
+            Triple("meme_popcat.gif", "Pop cat!", "meme"),
+            Triple("meme_buff.gif", "Mạnh mẽ", "meme"),
+            Triple("meme_cheems.gif", "Cheems khóc", "meme"),
+            Triple("meme_capy.gif", "Capybara chill", "meme"),
+            Triple("meme_mind.gif", "Nổ não!", "meme"),
+            Triple("meme_drama.gif", "Hóng drama", "meme"),
             // Love & Affection GIFs (10)
             Triple("love_hug.gif", "Ôm chặt", "love"),
             Triple("love_kiss.gif", "Hôn gió", "love"),
@@ -353,7 +365,8 @@ class MediaLibrary(private val context: Context) {
             Triple("daily_laugh.gif", "Cười xỉu", "daily"),
             Triple("daily_angry.gif", "Dỗi rồi", "daily"),
             Triple("daily_run.gif", "Đang tới", "daily"),
-            Triple("daily_ok.gif", "Ok luôn", "daily")
+            Triple("daily_ok.gif", "Ok luôn", "daily"),
+            Triple("daily_pho.gif", "Làm tô phở", "daily")
         )
 
         private val BUILT_IN_PACK_STICKERS = listOf(

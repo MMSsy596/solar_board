@@ -228,10 +228,10 @@ class FullFeaturesTest {
     }
 
     @Test
-    fun builtInGifsAssetPackHas36ValidGifFiles() {
+    fun builtInGifsAssetPackHas48ValidGifFiles() {
         val dir = java.io.File("src/main/assets/gifs")
         val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".gif") } ?: emptyArray()
-        assertEquals("Expected 36 animated GIF assets (16 meme + 10 love + 10 daily)", 36, files.size)
+        assertEquals("Expected 48 animated GIF assets (27 meme + 10 love + 11 daily)", 48, files.size)
         for (f in files) {
             val bytes = f.readBytes()
             assertTrue("${f.name} is unexpectedly tiny", bytes.size > 1000)
